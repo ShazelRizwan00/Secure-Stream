@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+
+# Test and coverage artefacts
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# SecureStream artefacts: never commit ciphertext or generated benchmark data
+*.secure
+*.part
+bench_data/
+benchmarks/results/
