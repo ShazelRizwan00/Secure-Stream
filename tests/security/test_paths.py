@@ -13,7 +13,6 @@ import json
 import socket
 import struct
 import threading
-import time
 from collections.abc import Callable
 from pathlib import Path
 

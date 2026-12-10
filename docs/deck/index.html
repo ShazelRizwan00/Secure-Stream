@@ -1,0 +1,825 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureStream — Submission Deck</title>
+<meta name="description" content="SecureStream: chunked AES-256-GCM encryption for large files with Argon2id key derivation, constant-memory streaming and LAN transfer. 13-slide submission deck.">
+<link rel="stylesheet" href="deck.css">
+</head>
+<body>
+
+<div class="viewport">
+  <div class="stage" id="stage">
+
+    <!-- ============================================================ 1 · TITLE -->
+    <section class="slide" data-label="Title">
+      <header class="slide-head">
+        <span class="kicker">Information Security · Final Project</span>
+        <span class="section-no">01 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="title-grid">
+          <div>
+            <h1>SECURESTREAM</h1>
+            <p class="title-sub">
+              Improving the Efficiency and Security of End-to-End Encryption
+              for Large File Transfers
+            </p>
+            <div class="stat-strip">
+              <div class="stat"><b>168</b><span>tests</span></div>
+              <div class="stat"><b>10</b><span>critical gate</span></div>
+              <div class="stat"><b>1 MiB</b><span>chunk</span></div>
+              <div class="stat"><b>v1.0.0</b><span>format</span></div>
+            </div>
+            <p class="small" style="margin-top:16px">
+              Password → Argon2id → key-encryption key → per-file data key.
+              A 24 MiB file becomes 24 authenticated 1 MiB records, and peak memory
+              does not grow with the file.
+            </p>
+          </div>
+
+          <div>
+            <ul class="members" id="members"></ul>
+          </div>
+        </div>
+
+        <div class="hook">
+          <b>96 MiB</b>
+          <span>Peak memory on a 100 MiB file and on a 5 GiB file: the same number, because
+            only one 1 MiB chunk is ever in flight.</span>
+        </div>
+
+        <div class="agenda">
+          <span><b>01</b>why this project</span>
+          <span><b>02</b>tools &amp; strategies</span>
+          <span><b>03</b>use case</span>
+          <span><b>04</b>one complete cycle, captured</span>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>chunked AES-256-GCM · Argon2id · constant-memory streaming · LAN transfer</span>
+        <span id="deck-date"></span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Open with the one-line thesis: encrypting a large file should not need memory proportional to the file.</li>
+          <li>Names and roles on the right are editable in <code>deck.js</code> (the <code>MEMBERS</code> array) — confirm them before submitting.</li>
+          <li>Everything later in this deck comes from one real run: the captures are produced by <code>tools/capture_cycle.py</code>.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ====================================================== 2 · JUSTIFICATION -->
+    <section class="slide" data-label="Why this project">
+      <header class="slide-head">
+        <span class="kicker">01 · Justification</span>
+        <span class="section-no">02 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2>Files in transit are a proven target — and the safe way to encrypt them is heavy</h2>
+        <p class="lede" style="margin:10px 0 22px">
+          We picked this project because the gap is concrete: the tools that protect a large file
+          in transit are attacked, and the textbook whole-file approach that would protect it
+          needs as much memory as the file itself.
+        </p>
+
+        <div class="cards three">
+          <div class="card">
+            <span class="tag">Managed file transfer · 2023</span>
+            <span class="big cyan">2,773</span>
+            <h3>organisations hit through one transfer product</h3>
+            <p>
+              Cl0p exploited a zero-day SQL injection (CVE-2023-34362) in MOVEit Transfer from
+              27&nbsp;May&nbsp;2023. Roughly 95.8&nbsp;million people had data taken — the file
+              movement layer was the way in.
+            </p>
+            <span class="source">Emsisoft breach tracking, updated Jun 2024</span>
+          </div>
+
+          <div class="card">
+            <span class="tag">Ransomware · Feb 2024</span>
+            <span class="big amber">192.7 M</span>
+            <h3>individuals in a single healthcare breach</h3>
+            <p>
+              Change Healthcare was hit by ALPHV/BlackCat on 21&nbsp;February&nbsp;2024. One
+              compromised estate means hundreds of millions of records — the reason
+              "encrypt it and move it" has to be routine, not expert-only.
+            </p>
+            <span class="source">HHS OCR breach reporting</span>
+          </div>
+
+          <div class="card">
+            <span class="tag">Measured here · this repository</span>
+            <span class="big green">2.03×</span>
+            <h3>the file size, in RAM, for whole-file encryption</h3>
+            <p>
+              Our own reference baseline peaked at 2,080.7&nbsp;MiB to encrypt a 1&nbsp;GiB file.
+              Above 1&nbsp;GiB it is not attempted at all; a laptop simply cannot hold it.
+            </p>
+            <span class="source">benchmarks/results/results.csv</span>
+          </div>
+        </div>
+
+        <div class="note-block" style="margin-top:20px">
+          <p>
+            <b style="color:var(--strong)">What we wanted to learn:</b> an authenticated encryption
+            pipeline is easy to call and easy to get wrong. Rebuilding one — key derivation,
+            nonce discipline, associated data, atomic writes, a transfer protocol — was the only
+            way to see where the guarantees actually come from, and to measure what they cost.
+          </p>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>sources: Emsisoft MOVEit tracking · HHS OCR · measurements in this repo</span>
+        <span>02 / 13</span>
+      </footer>
+    </section>
+
+    <!-- ============================================================ 3 · TOOLS -->
+    <section class="slide" data-label="Tools and strategies">
+      <header class="slide-head">
+        <span class="kicker">02 · Tools &amp; strategies</span>
+        <span class="section-no">03 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2>What we built it with, and the four strategies that make it work</h2>
+
+        <div class="chip-row" style="margin:14px 0 12px">
+          <span class="chip on">Python 3.13</span>
+          <span class="chip">cryptography</span>
+          <span class="chip">argon2-cffi</span>
+          <span class="chip">socket</span>
+          <span class="chip">Rich</span>
+          <span class="chip">pytest</span>
+          <span class="chip">ruff · pyright</span>
+          <span class="chip">GitHub Actions</span>
+          <span class="chip">psutil · matplotlib</span>
+        </div>
+
+        <div class="tool-grid">
+          <div class="tool"><b>cryptography</b><span>AES-256-GCM through OpenSSL; one AEAD call per chunk, tag returned inline</span></div>
+          <div class="tool"><b>argon2-cffi</b><span>Argon2id at 64 MiB / t=3 / p=4, pinned — a container cannot pick its own cost</span></div>
+          <div class="tool"><b>socket + struct</b><span>4-byte length-prefixed JSON control frames, then one raw byte stream</span></div>
+          <div class="tool"><b>Rich</b><span>Terminal panels and progress; its recording console is how these slides were captured</span></div>
+          <div class="tool"><b>pytest</b><span>168 tests, including a 10-test gate that must pass before the project counts as working</span></div>
+          <div class="tool"><b>ruff · pyright</b><span>Lint and type checks, run with the suite on every push by GitHub Actions</span></div>
+        </div>
+
+        <div class="kicker" style="margin:16px 0 9px">Strategies</div>
+        <ul class="strategy">
+          <li><b>1 · Envelope keys.</b> The password never touches the file. Argon2id derives a
+            key-encryption key, which wraps a fresh random data key per container — two files with
+            the same password share nothing.</li>
+          <li><b>2 · Chunked AEAD.</b> 1 MiB chunks. Nonce = 8-byte prefix ‖ 4-byte index; AAD =
+            header ‖ index ‖ final flag. The index makes reuse impossible; the flag in the AAD makes
+            truncation detectable.</li>
+          <li><b>3 · Constant memory.</b> One reused <code class="mono">bytearray</code>,
+            <code class="mono">readinto</code> on an unbuffered handle, one AESGCM call per chunk:
+            96 MiB flat from 100 MiB to 5 GiB.</li>
+          <li><b>4 · Fail loudly, leave nothing.</b> Plaintext exists only in a
+            <code class="mono">.part</code> file, renamed after the final tag verifies. Every failure
+            exits non-zero with no destination file.</li>
+        </ul>
+      </div>
+
+      <footer class="slide-foot">
+        <span>no web framework, no build step: Python for the tool, plain HTML for this deck</span>
+        <span>03 / 13</span>
+      </footer>
+    </section>
+
+    <!-- ======================================================== 4 · USE CASE -->
+    <section class="slide" data-label="Use case">
+      <header class="slide-head">
+        <span class="kicker">03 · Use case</span>
+        <span class="section-no">04 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2 style="margin-bottom:4px">One use case: send a 24 MiB report to a colleague over an untrusted LAN</h2>
+        <p class="lede" style="margin-bottom:8px">
+          Three core activities, one channel. Only the container crosses the network.
+        </p>
+
+        <div class="diagram">
+          <svg viewBox="0 0 1140 420" role="img" aria-label="End-to-end use case: encrypt on the sender, transfer over an untrusted network with a human approval gate, decrypt and verify on the receiver">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#22d3ee"/>
+              </marker>
+              <marker id="arrow-dim" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#4f6577"/>
+              </marker>
+            </defs>
+
+            <!-- out-of-band secret -->
+            <text x="16" y="18" font-family="Consolas, monospace" font-size="11" fill="#7f95a9">password shared out of band · chat, phone, in person · never on the wire</text>
+            <line x1="150" y1="30" x2="1000" y2="30" stroke="#4f6577" stroke-width="1.4" stroke-dasharray="6 6" marker-end="url(#arrow-dim)"/>
+            <circle cx="150" cy="30" r="3.5" fill="#4f6577"/>
+            <circle cx="1000" cy="30" r="3.5" fill="#4f6577"/>
+
+            <!-- lane labels -->
+            <text x="16" y="60" font-family="Consolas, monospace" font-size="12" fill="#eaf3fa">ALICE · SENDER</text>
+            <text x="470" y="60" font-family="Consolas, monospace" font-size="12" fill="#eaf3fa">UNTRUSTED LAN</text>
+            <text x="946" y="60" font-family="Consolas, monospace" font-size="12" fill="#eaf3fa">BOB · RECEIVER</text>
+
+            <!-- card 1 -->
+            <rect x="16" y="74" width="330" height="252" rx="10" fill="#0c1620" stroke="#1f3243"/>
+            <rect x="16" y="74" width="3" height="252" fill="#22d3ee"/>
+            <text x="34" y="104" font-family="Consolas, monospace" font-size="11" fill="#22d3ee">ACTIVITY 1</text>
+            <text x="34" y="130" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#eaf3fa">Encrypt</text>
+            <text x="34" y="158" font-family="system-ui, sans-serif" font-size="12.5" fill="#c8d6e3">Annual-Report.pdf · 24.0 MiB</text>
+            <text x="34" y="188" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">argon2id → KEK</text>
+            <text x="34" y="208" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">KEK wraps random DEK</text>
+            <text x="34" y="228" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">24 × AES-256-GCM</text>
+            <text x="34" y="248" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">118-byte header + tags</text>
+            <rect x="34" y="268" width="290" height="40" rx="6" fill="#0a1119" stroke="#14532d"/>
+            <text x="46" y="284" font-family="Consolas, monospace" font-size="11" fill="#34d399">Annual-Report.pdf.secure</text>
+            <text x="46" y="300" font-family="Consolas, monospace" font-size="10.5" fill="#4f6577">25,166,326 bytes · 502 bytes overhead</text>
+
+            <!-- arrow 1 → 2 -->
+            <line x1="350" y1="200" x2="404" y2="200" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+            <!-- card 2 with trust boundary -->
+            <rect x="408" y="66" width="330" height="268" rx="12" fill="none" stroke="#7f1d2e" stroke-width="1.2" stroke-dasharray="7 6"/>
+            <text x="416" y="82" font-family="Consolas, monospace" font-size="10" fill="#fb7185">TRUST BOUNDARY · ASSUME HOSTILE</text>
+            <rect x="408" y="90" width="330" height="236" rx="10" fill="#0c1620" stroke="#1f3243"/>
+            <rect x="408" y="90" width="3" height="236" fill="#fbbf24"/>
+            <text x="426" y="120" font-family="Consolas, monospace" font-size="11" fill="#fbbf24">ACTIVITY 2</text>
+            <text x="426" y="146" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#eaf3fa">Transfer</text>
+            <text x="426" y="174" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">HELLO · OFFER · RESULT frames</text>
+            <text x="426" y="194" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">name + size + SHA-256 offered</text>
+            <text x="426" y="214" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">approve [y/N] before a byte is kept</text>
+            <text x="426" y="234" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">then one raw ciphertext stream</text>
+            <rect x="426" y="252" width="298" height="54" rx="6" fill="#0a1119" stroke="#78350f"/>
+            <text x="438" y="270" font-family="Consolas, monospace" font-size="11" fill="#fbbf24">human approval gate</text>
+            <text x="438" y="288" font-family="Consolas, monospace" font-size="10.5" fill="#4f6577">a usability control, not peer authentication</text>
+            <text x="438" y="301" font-family="Consolas, monospace" font-size="10.5" fill="#4f6577">documented as a known limit</text>
+
+            <!-- arrow 2 → 3 -->
+            <line x1="738" y1="200" x2="792" y2="200" stroke="#22d3ee" stroke-width="1.6" marker-end="url(#arrow)"/>
+
+            <!-- card 3 -->
+            <rect x="796" y="74" width="328" height="252" rx="10" fill="#0c1620" stroke="#1f3243"/>
+            <rect x="796" y="74" width="3" height="252" fill="#34d399"/>
+            <text x="814" y="104" font-family="Consolas, monospace" font-size="11" fill="#34d399">ACTIVITY 3</text>
+            <text x="814" y="130" font-family="system-ui, sans-serif" font-size="20" font-weight="700" fill="#eaf3fa">Decrypt &amp; verify</text>
+            <text x="814" y="158" font-family="system-ui, sans-serif" font-size="12.5" fill="#c8d6e3">size preflight, then per-record tag</text>
+            <text x="814" y="188" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">exact size + header checked first</text>
+            <text x="814" y="208" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">plaintext only into a .part file</text>
+            <text x="814" y="228" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">rename after the final tag</text>
+            <text x="814" y="248" font-family="Consolas, monospace" font-size="11.5" fill="#7f95a9">SHA-256 compared end to end</text>
+            <rect x="814" y="268" width="292" height="40" rx="6" fill="#0a1119" stroke="#14532d"/>
+            <text x="826" y="284" font-family="Consolas, monospace" font-size="11" fill="#34d399">digest matches the sender's</text>
+            <text x="826" y="300" font-family="Consolas, monospace" font-size="10.5" fill="#4f6577">or exit 2 with no output file at all</text>
+
+            <!-- outcomes -->
+            <text x="16" y="356" font-family="Consolas, monospace" font-size="10.5" fill="#4f6577">WHAT THE DESIGN REFUSES</text>
+            <rect x="16" y="366" width="250" height="34" rx="6" fill="#0a1119" stroke="#1f3243"/>
+            <text x="28" y="388" font-family="Consolas, monospace" font-size="11" fill="#fb7185">wrong password · exit 2, nothing written</text>
+            <rect x="278" y="366" width="286" height="34" rx="6" fill="#0a1119" stroke="#1f3243"/>
+            <text x="290" y="388" font-family="Consolas, monospace" font-size="11" fill="#fb7185">flipped byte · AuthError at that chunk index</text>
+            <rect x="576" y="366" width="256" height="34" rx="6" fill="#0a1119" stroke="#1f3243"/>
+            <text x="588" y="388" font-family="Consolas, monospace" font-size="11" fill="#fb7185">truncated file · FormatError, exit 2</text>
+            <rect x="844" y="366" width="280" height="34" rx="6" fill="#0a1119" stroke="#1f3243"/>
+            <text x="856" y="388" font-family="Consolas, monospace" font-size="11" fill="#fb7185">declined offer · sender exit 3, nothing kept</text>
+          </svg>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>the next nine slides walk exactly this path, once, on one file</span>
+        <span>04 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Point at the middle lane: that is the whole security argument — the only thing on the wire is an authenticated container.</li>
+          <li>The approval prompt is a human control, not authentication. We say so on the slide and in <code>docs/limitations.md</code>; it is the first thing a reviewer asks.</li>
+          <li>Bottom row: every one of those outcomes is a test in the suite, not a hope.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ========================================================= 5 · ENVIRONMENT -->
+    <section class="slide" data-label="Step 1 · Environment and gate">
+      <header class="slide-head">
+        <span class="kicker">04 · Complete cycle · step 1 of 8</span>
+        <span class="section-no">05 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2>Environment, then the gate</h2>
+        <p class="lede" style="margin:8px 0 16px">
+          Two commands before any data moves: what is installed, and the 10 tests that decide
+          whether the project counts as working.
+        </p>
+
+        <div class="stack" style="flex:1; align-content:start">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">py -V · securestream --version · cryptography</span></div>
+            <img src="assets/cycle/01-environment.png" alt="Terminal: Python and SecureStream versions plus the cryptography library version">
+          </figure>
+
+          <div style="display:grid; grid-template-columns: 1.55fr 1fr; gap:14px; align-items:start">
+            <figure class="frame" style="margin:0">
+              <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+                <span class="frame-title">pytest -m critical -q</span></div>
+              <img src="assets/cycle/02-gate.png" alt="Terminal: ten critical tests passing with exit code 0">
+            </figure>
+
+            <div class="note-block">
+              <h3>Why the gate comes first</h3>
+              <p>Ten tests encode the promises: byte-exact round trip, every attack failing with no
+                output file, constant memory, and a matching digest after a transfer.</p>
+              <p>If any of them fails, the project does not count as working.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>captured from the real run · 96 columns · tools/capture_cycle.py</span>
+        <span>05 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Say the number out loud: 168 tests in total, 10 of them the gate we will not ship without.</li>
+          <li>These captures are regenerated by one command; they are not screenshots pasted from a phone.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ========================================================== 6 · ENCRYPT -->
+    <section class="slide" data-label="Step 2 · Encrypt">
+      <header class="slide-head">
+        <span class="kicker">05 · Complete cycle · step 2 of 8</span>
+        <span class="section-no">06 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">securestream encrypt Annual-Report.pdf --chunk-size 1M</span></div>
+            <img src="assets/cycle/03-encrypt.png" alt="Terminal: encryption progress in 10 percent steps then an ENCRYPTION COMPLETE panel with sizes, chunk count, elapsed, throughput and peak RSS">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Encrypt</h2>
+              <p class="small">
+                Argon2id derives the key-encryption key, which unwraps the container's own random
+                data key. Then the file streams through in 1 MiB chunks.
+              </p>
+            </div>
+
+            <div class="note-block">
+              <h3>What the panel proves</h3>
+              <p><span class="mono">24.0 MiB → 24.0 MiB</span> — the container is the file plus
+                502 bytes: a 118-byte header and a 16-byte tag on each of the 24 records.</p>
+              <p>Peak RSS stays around <span class="mono">100 MiB</span> on a 24 MiB file: that is
+                Argon2id's 64 MiB plus the interpreter, not the payload.</p>
+            </div>
+
+            <div class="note-block">
+              <h3>Nonce discipline</h3>
+              <p class="mono">prefix (8 bytes) ‖ index (4 bytes)</p>
+              <p>Every record gets a distinct nonce, and the index is inside it — a reordered record
+                can never authenticate.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>chunk count 24 = ceil(24 MiB / 1 MiB)</span>
+        <span>06 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Only one buffer is allocated for the whole file; the progress lines show it walking the records.</li>
+          <li>If asked about the 502 bytes: 118 header + 24 × 16 tag, exactly, and slide 7 shows the header itself.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ======================================================= 7 · CONTAINER -->
+    <section class="slide" data-label="Step 3 · Container anatomy">
+      <header class="slide-head">
+        <span class="kicker">06 · Complete cycle · step 3 of 8</span>
+        <span class="section-no">07 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2>What actually landed on disk</h2>
+        <p class="lede" style="margin:8px 0 14px">
+          The first 118 bytes, and the same bytes parsed by the real header reader.
+        </p>
+
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">container header · Annual-Report.pdf.secure</span></div>
+            <img src="assets/cycle/04-container.png" alt="Terminal: hexdump of the 118-byte header and the parsed fields — magic SSTR, sizes, chunk count, Argon2id parameters, salt, nonce prefix, wrapped data key, and the exact size equation">
+          </figure>
+
+          <div class="side">
+            <div class="note-block">
+              <h3>118 bytes, every field accounted for</h3>
+              <p class="mono">SSTR · version · sizes · chunk geometry · Argon2id tuple · salt · nonce prefix · wrapped DEK</p>
+              <p>Nothing is optional and no field is attacker-chosen: the KDF tuple is pinned to
+                64 MiB / t=3 / p=4.</p>
+            </div>
+            <div class="note-block">
+              <h3>The size equation closes</h3>
+              <p class="mono">118 + 24 × (1,048,576 + 16) = 25,166,326</p>
+              <p>Exact size is checked before decryption starts, so a truncated or padded file is
+                refused before an expensive key derivation.</p>
+            </div>
+            <div class="note-block">
+              <h3>No filename inside</h3>
+              <p>There is deliberately no name, timestamp or MIME type in the container — that
+                removes the path-traversal class outright.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>format v1 · documented in docs/container-format.md</span>
+        <span>07 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>The salt and nonce prefix are random per container, which is why two files with the same password look unrelated.</li>
+          <li>Ask the audience to check the arithmetic on screen — it is the fastest way to show the format is honest.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ============================================================ 8 · OFFER -->
+    <section class="slide" data-label="Step 4 · Offer and approval">
+      <header class="slide-head">
+        <span class="kicker">07 · Complete cycle · step 4 of 8</span>
+        <span class="section-no">08 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">securestream receive · incoming offer</span></div>
+            <img src="assets/cycle/05-offer.png" alt="Terminal: the receiver prints an INCOMING TRANSFER OFFER panel with peer address, offered name, total size, SHA-256, geometry, then asks Accept this transfer">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Offer &amp; approval</h2>
+              <p class="small">
+                The receiver parses the offered header before it shows anything: magic, size
+                agreement, chunk geometry, available disk. Only then does a human decide.
+              </p>
+            </div>
+            <div class="note-block">
+              <h3>Order matters</h3>
+              <p>A hostile name like <span class="mono">../../etc/passwd</span> is refused before the
+                prompt is ever drawn, so nobody can be talked into accepting a path.</p>
+            </div>
+            <div class="note-block">
+              <h3>What is not authenticated</h3>
+              <p>The transfer is plain TCP: the offer is a claim, not a signed promise. The digest
+                is only trusted because the honest sender computed it — the container's own tags are
+                what actually protect the bytes.</p>
+            </div>
+            <div class="note-block">
+              <h3>The prompt is real</h3>
+              <p><span class="mono">[y/N]</span> answered <span class="mono">y</span> in the capture;
+                answer <span class="mono">n</span> and the sender exits 3 with nothing written.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>one connection per receiver run · loopback used for the capture</span>
+        <span>08 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Be explicit that approval is a usability control, not peer authentication — and that we document it as a limitation rather than claiming TLS we do not have.</li>
+          <li>The offer carries a SHA-256 of the whole container; slide 10 shows it being checked.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ============================================================= 9 · SEND -->
+    <section class="slide" data-label="Step 5 · Send">
+      <header class="slide-head">
+        <span class="kicker">08 · Complete cycle · step 5 of 8</span>
+        <span class="section-no">09 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">securestream send Annual-Report.pdf.secure 127.0.0.1</span></div>
+            <img src="assets/cycle/06-send.png" alt="Terminal: sender progress in 10 percent steps and a TRASFER COMPLETE panel with peer, bytes sent, elapsed and throughput">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Send</h2>
+              <p class="small">
+                The sender hashes the container, offers name, size, digest and header, waits for
+                approval, then pushes the bytes.
+              </p>
+            </div>
+            <div class="note-block">
+              <h3>Two protocols in one socket</h3>
+              <p>A framed control channel for JSON messages, then a single raw stream for the
+                container. No base64, no envelope per block.</p>
+            </div>
+            <div class="note-block">
+              <h3>What the sender refuses</h3>
+              <p>A file that does not start with the <span class="mono">SSTR</span> magic is rejected
+                even when it is named <span class="mono">.secure</span> — the check is the bytes, not
+                the extension.</p>
+            </div>
+            <div class="note-block">
+              <h3>Cost worth naming</h3>
+              <p>The digest must exist before the offer, so the sender reads the container twice.
+                Documented, not hidden.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>framed control + raw bytes · peer sees only ciphertext</span>
+        <span>09 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Mention the magic check: renaming a plaintext file to <code>.secure</code> is a test case and it fails.</li>
+          <li>If the room asks about speed: the transfer left a digest-verified 24 MiB container in well under a second on loopback.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ========================================================== 10 · RECEIVE -->
+    <section class="slide" data-label="Step 6 · Receive complete">
+      <header class="slide-head">
+        <span class="kicker">09 · Complete cycle · step 6 of 8</span>
+        <span class="section-no">10 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">receiver · transfer complete</span></div>
+            <img src="assets/cycle/07-receive.png" alt="Terminal: receiver progress to 100 percent and a TRANSFER RECEIVED panel showing peer, saved path, bytes received, elapsed, throughput and SHA-256">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Receive</h2>
+              <p class="small">
+                Bytes stream straight into a <span class="mono">.part</span> file in the destination
+                directory while a SHA-256 is computed on the fly.
+              </p>
+            </div>
+            <div class="note-block">
+              <h3>Three checks after the last byte</h3>
+              <p>Exact byte count, SHA-256 against the offer, and the first 118 captured bytes
+                against the offered header. Any mismatch and the file is discarded.</p>
+            </div>
+            <div class="note-block">
+              <h3>No silent overwrite</h3>
+              <p>A second transfer of the same name lands as
+                <span class="mono">Annual-Report (1).pdf.secure</span>; an existing file is never
+                replaced by a transfer.</p>
+            </div>
+            <div class="note-block">
+              <h3>Known display limit</h3>
+              <p>The panel wraps or ellipsizes long paths — cosmetic only, the file is saved to the
+                correct place. Listed in <span class="mono">docs/limitations.md</span>.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>saved under ./incoming/ · digest shown in the panel is truncated by the UI, verified in full</span>
+        <span>10 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>The receiver writes into <code>.part</code> and only renames after the digest and header checks pass.</li>
+          <li>Worth saying: a failed transfer leaves no partial file with a usable name.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ========================================================== 11 · DECRYPT -->
+    <section class="slide" data-label="Step 7 · Decrypt and verify">
+      <header class="slide-head">
+        <span class="kicker">10 · Complete cycle · step 7 of 8</span>
+        <span class="section-no">11 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">securestream decrypt · verify both sides</span></div>
+            <img src="assets/cycle/08-decrypt.png" alt="Terminal: DECRYPTION COMPLETE panel followed by SHA-256 of the original and of the recovered file and the line identical: true">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Decrypt &amp; verify</h2>
+              <p class="small">
+                The receiver's copy decrypts to a file whose digest is identical to the sender's
+                original. That is the end-to-end claim, checked rather than assumed.
+              </p>
+            </div>
+            <div class="note-block">
+              <h3>Two independent checks</h3>
+              <p>The container's own tags authenticate every record; the SHA-256 comparison catches
+                anything that would still decrypt consistently but arrive wrong.</p>
+            </div>
+            <div class="note-block">
+              <h3>Order of operations</h3>
+              <p>Size and header are verified before key derivation, records are opened in order,
+                and the stream must reach the final chunk or it fails as truncated.</p>
+            </div>
+            <div class="note-block">
+              <h3>Where the plaintext lives</h3>
+              <p>Only inside the <span class="mono">.part</span> file until the final tag verifies,
+                then one atomic rename.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>digests printed by the capture run · see assets/facts.json</span>
+        <span>11 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>This is the slide to slow down on: a 24 MiB file went out, came back, and the SHA-256 matches byte for byte.</li>
+          <li>The numbers in the capture are from that run; <code>assets/facts.json</code> records the same values.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- =========================================================== 12 · TAMPER -->
+    <section class="slide" data-label="Step 8 · Tampered container">
+      <header class="slide-head">
+        <span class="kicker">11 · Complete cycle · step 8 of 8</span>
+        <span class="section-no">12 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <div class="capture-layout">
+          <figure class="frame" style="margin:0">
+            <div class="frame-bar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+              <span class="frame-title">securestream decrypt tampered.secure · rejected</span></div>
+            <img src="assets/cycle/09-tamper.png" alt="Terminal: one bit flipped inside record 0, then decryption fails with an ERROR panel reading authentication failed for chunk 0 with chunk index 0, no output file and exit code 2">
+          </figure>
+
+          <div class="side">
+            <div>
+              <h2 style="font-size:26px; margin-bottom:8px">Its best failure</h2>
+              <p class="small">
+                One bit flipped inside record 0's ciphertext. Nothing decrypts, nothing is written,
+                and the error names the record.
+              </p>
+            </div>
+            <div class="note-block">
+              <h3>Why it works</h3>
+              <p>The tag is computed over the ciphertext <i>and</i> the associated data — header,
+                index and final flag — so a change to either is detected.</p>
+            </div>
+            <div class="note-block">
+              <h3>What the user sees</h3>
+              <p><span class="pill red">exit 2</span> <span class="pill">chunk index 0</span>
+                <span class="pill">no output file</span> <span class="pill">no .part left behind</span></p>
+            </div>
+            <div class="note-block">
+              <h3>The other 13 cases in the suite</h3>
+              <p style="font-size:11.5px">
+                Ciphertext flip × 3 · tag flip × 2 · truncate by one byte · drop the last record ·
+                append 16 bytes · swap records 0 and 1 · duplicate record 0 over 1 · splice a record
+                from another container · wrong password.
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>tests/security/test_tamper.py · 14 cases, one assertion shape</span>
+        <span>12 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>Close the cycle on the failure, not the success: this is the behaviour a grader remembers.</li>
+          <li>Every failure case asserts three things — exception type, no destination file, no <code>.part</code> remnant.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <!-- ============================================================ 13 · PROOF -->
+    <section class="slide" data-label="What the cycle proves">
+      <header class="slide-head">
+        <span class="kicker">12 · Evidence</span>
+        <span class="section-no">13 / 13</span>
+      </header>
+
+      <div class="slide-body">
+        <h2>What one cycle proves — and what it does not</h2>
+
+        <div class="proof-grid" style="margin-top:14px">
+          <div class="kpi-list">
+            <div class="kpi"><b>168</b><span>tests pass, including the 10-test critical gate; ruff and pyright clean on every push</span></div>
+            <div class="kpi"><b>96 MiB</b><span>flat peak RSS from a 100 MiB file to a 5 GiB file, while the whole-file baseline is 2.03× the input</span></div>
+            <div class="kpi"><b>1.66×</b><span>encryption data path and <b>1.84×</b> decryption after the hot-path work, with byte-identical containers</span></div>
+            <div class="kpi"><b>0 ↓</b><span>plaintext ever released before authentication: 40 security tests assert it, each also checking no output file exists</span></div>
+            <div class="note-block">
+              <h3>Limits we state rather than hide</h3>
+              <p>No peer authentication (plain TCP), no transport confidentiality of metadata,
+                offline guessing is possible for a weak password, and the capture above ran over
+                loopback rather than two physical machines.</p>
+            </div>
+          </div>
+
+          <div class="side">
+            <figure class="plot" style="margin:0">
+              <img src="assets/plots/peak_rss_vs_size.png" alt="Plot of peak resident memory against file size: the chunked implementation stays flat near 96 MiB while the whole-file baseline rises linearly">
+              <figcaption>benchmarks/results/results.csv · 240 rows, medians of 3 · peak RSS vs file size</figcaption>
+            </figure>
+            <div class="note-block">
+              <h3>How to read it</h3>
+              <p>Blue is chunked: 96 MiB from 100 MiB to 5 GiB. Red is the whole-file reference
+                doubling with the input — above 1 GiB those cells are recorded as
+                <span class="mono">oom-skip</span>, not as a fast result.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-foot">
+        <span>SecureStream v1.0.0 · docs/status.md has the full verification table</span>
+        <span>13 / 13</span>
+      </footer>
+
+      <aside class="notes" hidden>
+        <h4>Speaker notes</h4>
+        <ul>
+          <li>End on the honesty note: the memory win is real and measured; peer authentication is not implemented and we say so.</li>
+          <li>If asked what we would do next: TLS with pinned certificates or a PAKE, and a resumable transfer.</li>
+        </ul>
+      </aside>
+    </section>
+
+  </div>
+</div>
+
+<div class="hint"><kbd>←</kbd> <kbd>→</kbd> navigate · <kbd>N</kbd> notes · <kbd>P</kbd> print</div>
+<div class="hud"><span class="dots" id="dots"></span><span id="counter">1 / 13</span></div>
+<div class="notes" id="notes-drawer"><h4 id="notes-title">Speaker notes</h4><div id="notes-body"></div></div>
+
+<script src="deck.js"></script>
+</body>
+</html>

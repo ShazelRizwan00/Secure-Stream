@@ -1,0 +1,1059 @@
+{
+  "deck": "docs/securestream-deck.pptx",
+  "slide_count": 14,
+  "slides": [
+    {
+      "index": 1,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.8
+      },
+      "effects": [
+        {
+          "shape": "s01_wordmark",
+          "effect": "zoom",
+          "delay": 0.05,
+          "duration": 0.55,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_tagline",
+          "effect": "fade",
+          "delay": 0.16,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_thesis",
+          "effect": "fade",
+          "delay": 0.24,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_author",
+          "effect": "fade",
+          "delay": 0.3,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_chip_tests_card",
+          "effect": "fade",
+          "delay": 0.36,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_chip_mem_card",
+          "effect": "fade",
+          "delay": 0.44,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s01_chip_rows_card",
+          "effect": "fade",
+          "delay": 0.52,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 2,
+      "transition": {
+        "effect": "push",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s02_numeral",
+          "effect": "zoom",
+          "delay": 0.0,
+          "duration": 0.5,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_numeral_caption",
+          "effect": "fade",
+          "delay": 0.14,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_rail",
+          "effect": "fade",
+          "delay": 0.2,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_point_1",
+          "effect": "fade",
+          "delay": 0.26,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_point_2",
+          "effect": "fade",
+          "delay": 0.34,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_point_3",
+          "effect": "fade",
+          "delay": 0.42,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_point_4",
+          "effect": "fade",
+          "delay": 0.5,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_point_5",
+          "effect": "fade",
+          "delay": 0.58,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s02_consequence",
+          "effect": "fade",
+          "delay": 0.18,
+          "duration": 0.45,
+          "trigger": "click"
+        }
+      ]
+    },
+    {
+      "index": 3,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s03_thesis",
+          "effect": "fade",
+          "delay": 0.02,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s03_in",
+          "effect": "fade",
+          "delay": 0.12,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s03_in_items",
+          "effect": "wipe",
+          "delay": 0.2,
+          "duration": 0.5,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s03_out",
+          "effect": "fade",
+          "delay": 0.24,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s03_out_items",
+          "effect": "wipe",
+          "delay": 0.32,
+          "duration": 0.5,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s03_footnote",
+          "effect": "fade",
+          "delay": 0.4,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 4,
+      "transition": {
+        "effect": "push",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s04_band_terminal",
+          "effect": "fade",
+          "delay": 0.02,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_chevron_0",
+          "effect": "zoom",
+          "delay": 0.12,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_band_crypto",
+          "effect": "fade",
+          "delay": 0.14,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_chevron_1",
+          "effect": "zoom",
+          "delay": 0.24,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_band_core",
+          "effect": "fade",
+          "delay": 0.26,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_note_terminal",
+          "effect": "fade",
+          "delay": 0.42,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_note_crypto",
+          "effect": "fade",
+          "delay": 0.52,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_note_bench",
+          "effect": "fade",
+          "delay": 0.62,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_note_core",
+          "effect": "fade",
+          "delay": 0.72,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s04_caption",
+          "effect": "fade",
+          "delay": 0.5,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 5,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s05_spine",
+          "effect": "wipe",
+          "delay": 0.0,
+          "duration": 0.5,
+          "trigger": "after",
+          "direction": "down"
+        },
+        {
+          "shape": "s05_node_0",
+          "effect": "fade",
+          "delay": 0.06,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_node_1",
+          "effect": "fade",
+          "delay": 0.16,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_node_2",
+          "effect": "fade",
+          "delay": 0.26,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_node_3",
+          "effect": "fade",
+          "delay": 0.36,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_node_4",
+          "effect": "fade",
+          "delay": 0.46,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_rule_0",
+          "effect": "fade",
+          "delay": 0.5,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_rule_1",
+          "effect": "fade",
+          "delay": 0.58,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_rule_2",
+          "effect": "fade",
+          "delay": 0.66,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_rule_3",
+          "effect": "fade",
+          "delay": 0.74,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s05_pinned",
+          "effect": "zoom",
+          "delay": 0.84,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 6,
+      "transition": {
+        "effect": "wipe",
+        "duration": 0.65
+      },
+      "effects": [
+        {
+          "shape": "s06_seg_0",
+          "effect": "wipe",
+          "delay": 0.05,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_1",
+          "effect": "wipe",
+          "delay": 0.078,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_2",
+          "effect": "wipe",
+          "delay": 0.106,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_3",
+          "effect": "wipe",
+          "delay": 0.134,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_4",
+          "effect": "wipe",
+          "delay": 0.162,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_5",
+          "effect": "wipe",
+          "delay": 0.19,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_6",
+          "effect": "wipe",
+          "delay": 0.218,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_7",
+          "effect": "wipe",
+          "delay": 0.246,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_8",
+          "effect": "wipe",
+          "delay": 0.274,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_9",
+          "effect": "wipe",
+          "delay": 0.302,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_seg_10",
+          "effect": "wipe",
+          "delay": 0.33,
+          "duration": 0.32,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s06_legend_0",
+          "effect": "fade",
+          "delay": 0.42,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s06_records",
+          "effect": "fade",
+          "delay": 0.5,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s06_aad",
+          "effect": "fade",
+          "delay": 0.58,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s06_ladder",
+          "effect": "fade",
+          "delay": 0.64,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 7,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s07_term",
+          "effect": "fade",
+          "delay": 0.0,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_t1",
+          "effect": "fade",
+          "delay": 0.16,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_t2",
+          "effect": "fade",
+          "delay": 0.24,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_t3",
+          "effect": "fade",
+          "delay": 0.32,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_t4",
+          "effect": "fade",
+          "delay": 0.4,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_ok",
+          "effect": "fade",
+          "delay": 0.48,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_exit",
+          "effect": "fade",
+          "delay": 0.2,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s07_tamper",
+          "effect": "fade",
+          "delay": 0.54,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 8,
+      "transition": {
+        "effect": "push",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s08_rail_line",
+          "effect": "wipe",
+          "delay": 0.0,
+          "duration": 0.55,
+          "trigger": "after",
+          "direction": "right"
+        },
+        {
+          "shape": "s08_node_0",
+          "effect": "zoom",
+          "delay": 0.08,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_node_1",
+          "effect": "zoom",
+          "delay": 0.16,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_node_2",
+          "effect": "zoom",
+          "delay": 0.24,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_node_3",
+          "effect": "zoom",
+          "delay": 0.32,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_node_4",
+          "effect": "zoom",
+          "delay": 0.4,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_node_5",
+          "effect": "zoom",
+          "delay": 0.48,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_packet",
+          "effect": "zoom",
+          "delay": 0.58,
+          "duration": 0.35,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_panel_a",
+          "effect": "fade",
+          "delay": 0.66,
+          "duration": 0.4,
+          "trigger": "click"
+        },
+        {
+          "shape": "s08_panel_b",
+          "effect": "fade",
+          "delay": 0.72,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s08_gap",
+          "effect": "fade",
+          "delay": 0.8,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 9,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s09_kpi_grid_card",
+          "effect": "fade",
+          "delay": 0.04,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_kpi_trials_card",
+          "effect": "fade",
+          "delay": 0.12,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_kpi_rows_card",
+          "effect": "fade",
+          "delay": 0.2,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_kpi_window_card",
+          "effect": "fade",
+          "delay": 0.28,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_facts",
+          "effect": "fade",
+          "delay": 0.38,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_host",
+          "effect": "fade",
+          "delay": 0.46,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s09_caveat",
+          "effect": "fade",
+          "delay": 0.54,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 10,
+      "transition": {
+        "effect": "zoom",
+        "duration": 0.75
+      },
+      "effects": [
+        {
+          "shape": "s10_chart",
+          "effect": "wipe",
+          "delay": 0.0,
+          "duration": 0.7,
+          "trigger": "after",
+          "direction": "down"
+        },
+        {
+          "shape": "s10_ratio_0",
+          "effect": "zoom",
+          "delay": 0.35,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s10_ratio_1",
+          "effect": "zoom",
+          "delay": 0.45,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s10_ratio_2",
+          "effect": "zoom",
+          "delay": 0.55,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s10_notes",
+          "effect": "fade",
+          "delay": 0.62,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 11,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s11_matrix",
+          "effect": "wipe",
+          "delay": 0.0,
+          "duration": 0.55,
+          "trigger": "after",
+          "direction": "down"
+        },
+        {
+          "shape": "s11_card_a",
+          "effect": "fade",
+          "delay": 0.42,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s11_card_b",
+          "effect": "fade",
+          "delay": 0.5,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s11_card_c",
+          "effect": "fade",
+          "delay": 0.58,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s11_footnote",
+          "effect": "fade",
+          "delay": 0.66,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 12,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s12_p_0",
+          "effect": "fade",
+          "delay": 0.02,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_1",
+          "effect": "fade",
+          "delay": 0.065,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_2",
+          "effect": "fade",
+          "delay": 0.11,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_3",
+          "effect": "fade",
+          "delay": 0.155,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_4",
+          "effect": "fade",
+          "delay": 0.2,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_5",
+          "effect": "fade",
+          "delay": 0.245,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_6",
+          "effect": "fade",
+          "delay": 0.29,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_7",
+          "effect": "fade",
+          "delay": 0.335,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_8",
+          "effect": "fade",
+          "delay": 0.38,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_p_9",
+          "effect": "fade",
+          "delay": 0.425,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_0",
+          "effect": "fade",
+          "delay": 0.3,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_1",
+          "effect": "fade",
+          "delay": 0.345,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_2",
+          "effect": "fade",
+          "delay": 0.39,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_3",
+          "effect": "fade",
+          "delay": 0.435,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_4",
+          "effect": "fade",
+          "delay": 0.48,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_5",
+          "effect": "fade",
+          "delay": 0.525,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_6",
+          "effect": "fade",
+          "delay": 0.57,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_7",
+          "effect": "fade",
+          "delay": 0.615,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_u_8",
+          "effect": "fade",
+          "delay": 0.66,
+          "duration": 0.3,
+          "trigger": "after"
+        },
+        {
+          "shape": "s12_threat",
+          "effect": "fade",
+          "delay": 0.72,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 13,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.7
+      },
+      "effects": [
+        {
+          "shape": "s13_kpi_suite",
+          "effect": "zoom",
+          "delay": 0.02,
+          "duration": 0.35,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_kpi_gate",
+          "effect": "zoom",
+          "delay": 0.1,
+          "duration": 0.35,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_kpi_attacks",
+          "effect": "zoom",
+          "delay": 0.18,
+          "duration": 0.35,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_kpi_bench",
+          "effect": "zoom",
+          "delay": 0.26,
+          "duration": 0.35,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_findings",
+          "effect": "fade",
+          "delay": 0.36,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_assert",
+          "effect": "fade",
+          "delay": 0.46,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s13_closing",
+          "effect": "fade",
+          "delay": 0.56,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    },
+    {
+      "index": 14,
+      "transition": {
+        "effect": "fade",
+        "duration": 0.75
+      },
+      "effects": [
+        {
+          "shape": "s14_h_1",
+          "effect": "fade",
+          "delay": 0.14,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_d_1",
+          "effect": "fade",
+          "delay": 0.19,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_h_2",
+          "effect": "fade",
+          "delay": 0.24,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_d_2",
+          "effect": "fade",
+          "delay": 0.29,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_h_3",
+          "effect": "fade",
+          "delay": 0.34,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_d_3",
+          "effect": "fade",
+          "delay": 0.39,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_roadmap",
+          "effect": "fade",
+          "delay": 0.42,
+          "duration": 0.45,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_reproduce",
+          "effect": "fade",
+          "delay": 0.52,
+          "duration": 0.4,
+          "trigger": "after"
+        },
+        {
+          "shape": "s14_thanks",
+          "effect": "zoom",
+          "delay": 0.6,
+          "duration": 0.4,
+          "trigger": "after"
+        }
+      ]
+    }
+  ]
+}

@@ -17,3 +17,8 @@ htmlcov/
 *.part
 bench_data/
 benchmarks/results/
+
+# presentation build scratch
+.render/
+~$*.pptx
+~$*.docx

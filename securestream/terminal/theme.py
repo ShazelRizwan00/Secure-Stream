@@ -40,8 +40,7 @@ from rich.progress import (
 from rich.table import Table
 from rich.text import Text
 
-from securestream.core import AuthError, FormatError, peak_rss
-from securestream.terminal.formatting import format_size
+from securestream.core import AuthError, FormatError
 
 __all__ = [
     "BRAND",

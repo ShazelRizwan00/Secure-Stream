@@ -27,9 +27,10 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 from pathlib import Path
+from typing import BinaryIO
 
 from cryptography.exceptions import InvalidTag
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from securestream.core import (
     NULL_SINK,
@@ -48,6 +49,7 @@ from securestream.crypto.container import (
     TAG_LEN,
     Header,
     check_container_size,
+    chunk_aad,
 )
 from securestream.crypto.key_manager import (
     derive_kek,
@@ -60,8 +62,6 @@ __all__ = [
     "StreamDecryptor",
     "decrypt_file",
 ]
-
-_READ_BUFFER = 1024 * 1024  # 1 MiB buffered reader
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,17 +82,24 @@ class StreamDecryptor:
 
     Enforces strict ascending chunk sequence starting at 0, verifies authentication
     tags, and validates that the container stream reached its declared final chunk.
+
+    Records arrive off disk as ``ciphertext || tag``, which is exactly the layout
+    ``AESGCM.decrypt`` expects, so the record is verified and decrypted in one call
+    with no slicing, no second copy of the chunk, and no per-chunk object churn. The
+    serialized header is cached for the AAD instead of being re-packed per chunk, and
+    the DEK is not retained: the AEAD context holds the only copy it needs.
     """
 
-    __slots__ = ("_dek", "_header", "_next_index", "_saw_final")
+    __slots__ = ("_aead", "_header", "_header_bytes", "_next_index", "_saw_final")
 
     def __init__(self, dek: bytearray | bytes, header: Header) -> None:
-        self._dek = dek
         self._header = header
+        self._aead = AESGCM(bytes(dek))
+        self._header_bytes = header.serialize()
         self._next_index = 0
         self._saw_final = False
 
-    def open(self, record: bytes, index: int, final: bool) -> bytes:
+    def open(self, record: bytes | bytearray | memoryview, index: int, final: bool) -> bytes:
         """Decrypt and verify one chunk record.
 
         Parameters:
@@ -127,16 +134,11 @@ class StreamDecryptor:
                 field=f"chunk_{index}",
             )
 
-        ciphertext = record[:-TAG_LEN]
-        tag = record[-TAG_LEN:]
         nonce = self._header.nonce_prefix + index.to_bytes(4, "big")
-        aad = self._header.chunk_aad(index, final)
+        aad = chunk_aad(self._header_bytes, index, final)
 
-        cipher = Cipher(algorithms.AES(bytes(self._dek)), modes.GCM(nonce, tag))
-        decryptor = cipher.decryptor()
-        decryptor.authenticate_additional_data(aad)
         try:
-            plaintext = decryptor.update(ciphertext) + decryptor.finalize()
+            plaintext = self._aead.decrypt(nonce, record, aad)
         except InvalidTag as err:
             raise AuthError(
                 f"authentication failed for chunk {index}: invalid authentication tag",
@@ -162,6 +164,24 @@ class StreamDecryptor:
             )
 
 
+def _read_exact(handle: BinaryIO, count: int) -> bytes:
+    """Read exactly ``count`` bytes from an unbuffered handle, or as many as exist.
+
+    ``buffering=0`` means a single ``read`` is a single syscall and may legitimately
+    return less than requested, so the header read has to be filled in a loop.
+    """
+    buf = bytearray(count)
+    view = memoryview(buf)
+    got = 0
+    while got < count:
+        chunk = handle.read(count - got)
+        if not chunk:
+            break
+        view[got : got + len(chunk)] = chunk
+        got += len(chunk)
+    return bytes(view[:got])
+
+
 def decrypt_file(
     source: Path,
     destination: Path,
@@ -170,6 +190,7 @@ def decrypt_file(
     progress: ProgressSink = NULL_SINK,
     cancel: CancelToken | None = None,
     overwrite: bool = False,
+    durable: bool = True,
 ) -> DecryptResult:
     """Decrypt a SecureStream container file to its original plaintext.
 
@@ -182,6 +203,10 @@ def decrypt_file(
     6. Verify total plaintext bytes match header.original_size and call decryptor.finish().
     7. Securely zero key buffers in a finally block.
 
+    Records are read into one reused ``bytearray`` sized ``chunk_size + TAG_LEN`` with
+    ``readinto`` against an unbuffered handle, so no per-chunk allocation or extra copy
+    happens on the path that handles untrusted input.
+
     Parameters:
         source: Path to input container file.
         destination: Path to write the decrypted plaintext.
@@ -189,6 +214,9 @@ def decrypt_file(
         progress: Progress callback receiving ProgressEvents.
         cancel: Optional cancellation token checked per chunk.
         overwrite: Whether to overwrite an existing destination file.
+        durable: ``fsync`` the recovered plaintext before the atomic rename. Default
+            ``True``; setting it false keeps the rename atomic but gives up power-loss
+            durability.
 
     Returns:
         :class:`DecryptResult` with operation statistics.
@@ -230,8 +258,8 @@ def decrypt_file(
     dek: bytearray | None = None
 
     try:
-        with open(src_path, "rb", buffering=_READ_BUFFER) as src_file:
-            raw_header = src_file.read(HEADER_LEN)
+        with open(src_path, "rb", buffering=0) as src_file:
+            raw_header = _read_exact(src_file, HEADER_LEN)
             if len(raw_header) != HEADER_LEN:
                 raise FormatError(
                     f"could not read full header: expected {HEADER_LEN} bytes, got {len(raw_header)}",
@@ -247,25 +275,32 @@ def decrypt_file(
 
             dek = unwrap_dek(kek, header.wrap_nonce, header.wrapped_dek, header.wrap_aad_full())
 
-            with atomic_output(dest_path, overwrite=overwrite) as dest_file:
+            with atomic_output(dest_path, overwrite=overwrite, durable=durable) as dest_file:
                 decryptor = StreamDecryptor(dek, header)
                 written_bytes = 0
+                buf = bytearray(header.chunk_size + TAG_LEN)
+                view = memoryview(buf)
 
                 for index in range(header.chunk_count):
                     if cancel is not None:
                         cancel.raise_if_cancelled()
 
                     expected_rec_len = header.record_len(index)
-                    record = src_file.read(expected_rec_len)
-                    if len(record) != expected_rec_len:
-                        raise FormatError(
-                            f"short read at chunk {index}: expected {expected_rec_len} bytes, "
-                            f"got {len(record)} bytes",
-                            field=f"chunk_{index}",
-                        )
+                    # readinto may legally return fewer bytes than requested, so the
+                    # fill is a loop; a single call would silently truncate the record.
+                    got = 0
+                    while got < expected_rec_len:
+                        count = src_file.readinto(view[got:expected_rec_len])
+                        if not count:
+                            raise FormatError(
+                                f"short read at chunk {index}: expected {expected_rec_len} bytes, "
+                                f"got {got} bytes",
+                                field=f"chunk_{index}",
+                            )
+                        got += count
 
                     final = index == header.chunk_count - 1
-                    plaintext_chunk = decryptor.open(record, index, final)
+                    plaintext_chunk = decryptor.open(view[:expected_rec_len], index, final)
                     dest_file.write(plaintext_chunk)
                     written_bytes += len(plaintext_chunk)
                     report(progress, ProgressEvent(Phase.DECRYPT, written_bytes, header.original_size))

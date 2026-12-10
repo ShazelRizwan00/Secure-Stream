@@ -14,7 +14,7 @@ loopback and no external services. Total runtime is about 35 s, dominated by Arg
 
 ## Results
 
-**160 tests, exit code 0, 0 failures, 0 skips, 0 xfails.**
+**168 tests, exit code 0, 0 failures, 0 skips, 0 xfails.**
 
 | File | Tests | What it proves |
 |---|---:|---|
@@ -24,10 +24,10 @@ loopback and no external services. Total runtime is about 35 s, dominated by Arg
 | `unit/test_network.py` | 8 | Frame round-trip, cap enforcement, `recv_exact`, loopback send/receive |
 | `unit/test_ui_render.py` | 11 | Banner shows wordmark and version, menu numbers every action with Exit last, error panels name the field or chunk index, success panels show throughput and peak RSS, plain mode emits no ANSI |
 | `integration/test_roundtrip.py` | 12 | 0 B…16 KB matrix, partial tails, all 256 byte values, non-ASCII names, digests, container size identity |
-| `integration/test_cli.py` | 9 | Exit codes for success, wrong password, missing input, bad chunk size, existing destination; `--password-stdin`; non-TTY behaviour |
-| `security/test_tamper.py` | 12 | Ciphertext flips per chunk, tag flips, truncation, dropped/appended records, swap, duplicate, same-password splice, wrong password |
+| `integration/test_cli.py` | 13 | Exit codes for success, wrong password, missing input, bad chunk size, existing destination; `--password-stdin`; `--overwrite` and `--no-fsync` round trips; non-TTY refusal |
+| `security/test_tamper.py` | 14 | Ciphertext flips per chunk, tag flips, truncation, dropped/appended records, swap, duplicate, same-password splice, wrong password, and `overwrite=True` leaving an existing destination intact |
 | `security/test_header_attacks.py` | 14 | Ten header-field tampers split into structural `FormatError` and authenticated `AuthError`; **pre-KDF rejection proven with a patched `derive_kek` plus a control test**; `chunk_count = 0xFFFFFFFF` rejected before allocation |
-| `security/test_network_attacks.py` | 10 | Hostile offers (bad header, size mismatch), oversized frame, mid-stream disconnect, silent peer, wrong protocol version, sender-side refusals |
+| `security/test_network_attacks.py` | 12 | Hostile offers (bad header, size mismatch), oversized frame, mid-stream disconnect, silent peer, wrong protocol version, sender-side refusals, post-stream SHA-256 mismatch and header bait-and-switch |
 | `security/test_paths.py` | 4 | Traversal and absolute-path offers refused; collision lands as `name (1).secure` with the original untouched |
 | `e2e/test_critical_path.py` | **10** | The acceptance gate, marked `critical` |
 

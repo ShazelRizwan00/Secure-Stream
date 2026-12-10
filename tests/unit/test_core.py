@@ -6,8 +6,8 @@ import pytest
 
 from securestream.core import (
     PART_SUFFIX,
-    CancelToken,
     Cancelled,
+    CancelToken,
     FormatError,
     NetworkError,
     ProgressEvent,
@@ -30,19 +30,17 @@ class TestAtomicOutput:
 
     def test_exception_leaves_nothing(self, tmp_path) -> None:
         dest = tmp_path / "out.bin"
-        with pytest.raises(RuntimeError):
-            with atomic_output(dest) as handle:
-                handle.write(b"partial")
-                raise RuntimeError("boom")
+        with pytest.raises(RuntimeError), atomic_output(dest) as handle:
+            handle.write(b"partial")
+            raise RuntimeError("boom")
         assert not dest.exists()
         assert not any(p.name.endswith(PART_SUFFIX) for p in tmp_path.iterdir())
 
     def test_existing_destination_refused(self, tmp_path) -> None:
         dest = tmp_path / "out.bin"
         dest.write_bytes(b"original")
-        with pytest.raises(UsageError):
-            with atomic_output(dest) as handle:
-                handle.write(b"new")
+        with pytest.raises(UsageError), atomic_output(dest) as handle:
+            handle.write(b"new")
         assert dest.read_bytes() == b"original"
 
     def test_existing_destination_overwrite(self, tmp_path) -> None:
@@ -54,9 +52,8 @@ class TestAtomicOutput:
 
     def test_missing_parent_refused(self, tmp_path) -> None:
         dest = tmp_path / "nope" / "out.bin"
-        with pytest.raises(UsageError):
-            with atomic_output(dest) as handle:
-                handle.write(b"x")
+        with pytest.raises(UsageError), atomic_output(dest) as handle:
+            handle.write(b"x")
 
 
 class TestSanitizeName:

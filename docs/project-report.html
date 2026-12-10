@@ -1,0 +1,1551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SecureStream — Engineering Report</title>
+<meta name="description" content="Engineering report for SecureStream: chunked AES-256-GCM large-file encryption with Argon2id, constant-memory streaming, LAN transfer, and measured benchmarks.">
+<style>
+  :root{
+    --bg:#05080c;
+    --bg-2:#070c12;
+    --panel:#0a1119;
+    --panel-2:#0c1620;
+    --line:#16232f;
+    --line-2:#1f3243;
+    --text:#c8d6e3;
+    --text-strong:#eaf3fa;
+    --muted:#7f95a9;
+    --dim:#4f6577;
+    --cyan:#22d3ee;
+    --cyan-deep:#0e7490;
+    --green:#34d399;
+    --amber:#fbbf24;
+    --red:#fb7185;
+    --violet:#a78bfa;
+    --mono: ui-monospace, "SFMono-Regular", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, "Liberation Mono", monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --max: 1220px;
+  }
+
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth; -webkit-text-size-adjust:100%}
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto}
+    *{animation-duration:.001ms !important; transition-duration:.001ms !important}
+  }
+
+  body{
+    margin:0;
+    background:
+      radial-gradient(1100px 620px at 78% -8%, rgba(34,211,238,.10), transparent 62%),
+      radial-gradient(900px 540px at 6% 8%, rgba(167,139,250,.075), transparent 60%),
+      linear-gradient(180deg, var(--bg) 0%, var(--bg-2) 55%, #04070a 100%);
+    color:var(--text);
+    font-family:var(--sans);
+    font-size:15.5px;
+    line-height:1.65;
+    letter-spacing:.005em;
+    -webkit-font-smoothing:antialiased;
+  }
+  body::before{
+    content:"";
+    position:fixed; inset:0; z-index:0; pointer-events:none;
+    background-image:
+      linear-gradient(rgba(34,211,238,.030) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(34,211,238,.030) 1px, transparent 1px);
+    background-size:64px 64px;
+    mask-image:radial-gradient(1200px 800px at 50% 0%, #000 20%, transparent 85%);
+    -webkit-mask-image:radial-gradient(1200px 800px at 50% 0%, #000 20%, transparent 85%);
+  }
+
+  a{color:var(--cyan); text-decoration:none; border-bottom:1px solid rgba(34,211,238,.28)}
+  a:hover{border-bottom-color:var(--cyan)}
+  code, pre, kbd, .mono{font-family:var(--mono)}
+  code{font-size:.9em; color:#a9e9f6}
+
+  /* ---------- progress + shell ---------- */
+  #scrollbar{
+    position:fixed; top:0; left:0; height:2px; width:0;
+    background:linear-gradient(90deg,var(--cyan),var(--violet));
+    z-index:60; box-shadow:0 0 14px rgba(34,211,238,.75);
+  }
+  .shell{
+    position:relative; z-index:1;
+    max-width:var(--max); margin:0 auto; padding:0 24px 96px;
+    display:grid; grid-template-columns:1fr; gap:0;
+  }
+  @media (min-width:1060px){
+    .shell{grid-template-columns:196px minmax(0,1fr); column-gap:52px; padding-left:28px; padding-right:28px}
+  }
+  .main{min-width:0}
+
+  /* ---------- side nav ---------- */
+  .rail{display:none}
+  @media (min-width:1060px){
+    .rail{display:block; position:sticky; top:0; align-self:start; height:100vh; padding:64px 0 32px}
+  }
+  .rail-inner{display:flex; flex-direction:column; gap:2px; border-left:1px solid var(--line); padding-left:16px}
+  .rail .brand{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.22em; color:var(--dim);
+    text-transform:uppercase; margin:0 0 14px -16px; padding-left:16px;
+  }
+  .rail a{
+    font-family:var(--mono); font-size:11.5px; letter-spacing:.08em; color:var(--muted);
+    border:0; padding:5px 0; display:flex; gap:9px; align-items:baseline;
+    transition:color .18s ease, transform .18s ease;
+  }
+  .rail a .n{color:var(--dim); font-size:10px; width:14px; flex:none}
+  .rail a:hover{color:var(--text-strong)}
+  .rail a.active{color:var(--cyan)}
+  .rail a.active .n{color:var(--cyan-deep)}
+  .rail .foot{
+    margin-top:22px; padding-left:16px; margin-left:-16px; border-left:1px solid var(--line);
+    font-family:var(--mono); font-size:10px; line-height:1.7; color:var(--dim); letter-spacing:.06em;
+  }
+
+  /* ---------- hero ---------- */
+  header.hero{padding:56px 0 8px}
+  .statusline{
+    display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center;
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.19em; text-transform:uppercase;
+    color:var(--dim); margin-bottom:26px;
+  }
+  .statusline .dot{
+    width:7px; height:7px; border-radius:50%; background:var(--green); display:inline-block;
+    box-shadow:0 0 0 3px rgba(52,211,153,.14), 0 0 14px rgba(52,211,153,.85);
+    animation:pulse 2.6s ease-in-out infinite;
+  }
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+  .statusline .sep{color:#243544}
+
+  pre.wordmark{
+    margin:0 0 18px; font-size:clamp(9.6px, 1.62vw, 19px); line-height:1.16;
+    color:var(--cyan); letter-spacing:0;
+    text-shadow:0 0 26px rgba(34,211,238,.35);
+    overflow:hidden; white-space:pre;
+  }
+  h1{
+    font-family:var(--mono); font-size:clamp(20px,3.1vw,33px); line-height:1.24;
+    margin:0 0 14px; color:var(--text-strong); font-weight:600; letter-spacing:-.01em;
+    max-width:30ch;
+  }
+  h1 .cursor{
+    display:inline-block; width:.52ch; height:1.02em; margin-left:.12em;
+    background:var(--cyan); vertical-align:-.14em;
+    animation:blink 1.15s step-end infinite;
+  }
+  @keyframes blink{0%,49%{opacity:1}50%,100%{opacity:0}}
+  .lede{font-size:16.5px; color:#a8bccd; max-width:64ch; margin:0 0 6px}
+  .lede strong{color:var(--text-strong); font-weight:600}
+  .hero-actions{display:flex; flex-wrap:wrap; gap:10px; margin-top:26px}
+  .btn{
+    font-family:var(--mono); font-size:11.5px; letter-spacing:.13em; text-transform:uppercase;
+    padding:10px 16px; border:1px solid var(--line-2); color:var(--text);
+    background:linear-gradient(180deg, rgba(34,211,238,.07), rgba(34,211,238,.02));
+    border-radius:2px; transition:.18s ease;
+  }
+  .btn:hover{border-color:var(--cyan); color:var(--text-strong); box-shadow:0 0 0 1px rgba(34,211,238,.18), 0 8px 30px -18px rgba(34,211,238,.9); transform:translateY(-1px)}
+  .btn.ghost{background:transparent; color:var(--muted)}
+
+  /* ---------- stat tiles ---------- */
+  .tiles{
+    display:grid; grid-template-columns:1fr;
+    gap:1px; background:var(--line); border:1px solid var(--line);
+    margin:40px 0 12px;
+  }
+  @media (min-width:560px){.tiles{grid-template-columns:1fr 1fr}}
+  @media (min-width:900px){.tiles{grid-template-columns:repeat(3,1fr)}}
+  .tile{background:linear-gradient(180deg, rgba(12,22,32,.92), rgba(8,14,20,.92)); padding:18px 18px 16px}
+  .tile .k{font-family:var(--mono); font-size:9.5px; letter-spacing:.19em; text-transform:uppercase; color:var(--dim); display:block; margin-bottom:9px}
+  .tile .k .uc{text-transform:none; letter-spacing:.06em}
+  .tile .v{font-family:var(--mono); font-size:clamp(20px,2.4vw,26px); color:var(--text-strong); line-height:1.05; letter-spacing:-.02em}
+  .tile .v .u{font-size:.52em; color:var(--muted); letter-spacing:.04em; margin-left:3px}
+  .tile .s{display:block; margin-top:7px; font-size:11.5px; color:var(--muted); line-height:1.45}
+  .tile.accent .v{color:var(--cyan)}
+  .tile.good .v{color:var(--green)}
+
+  /* ---------- sections ---------- */
+  section{padding:60px 0 6px; scroll-margin-top:24px}
+  section > *{max-width:100%}
+  .sechead{display:flex; align-items:baseline; gap:14px; margin-bottom:8px}
+  .secnum{
+    font-family:var(--mono); font-size:11px; letter-spacing:.16em; color:var(--cyan-deep);
+    border:1px solid rgba(14,116,144,.5); padding:2px 7px; border-radius:2px; flex:none;
+  }
+  h2{
+    font-family:var(--mono); font-size:clamp(17px,2.1vw,22px); font-weight:600; margin:0;
+    color:var(--text-strong); letter-spacing:.01em;
+  }
+  .sub{color:var(--muted); font-size:14px; margin:10px 0 26px; max-width:78ch}
+  h3{
+    font-family:var(--mono); font-size:12px; letter-spacing:.15em; text-transform:uppercase;
+    color:#9fb6c8; margin:34px 0 12px; font-weight:600;
+  }
+  h3::before{content:""; display:inline-block; width:16px; height:1px; background:var(--cyan-deep); vertical-align:4px; margin-right:10px}
+  p{margin:0 0 14px; max-width:82ch}
+  .small{font-size:13px; color:var(--muted)}
+  .hr{height:1px; background:linear-gradient(90deg,var(--line-2),transparent); margin:52px 0 0}
+
+  /* ---------- generic pieces ---------- */
+  .grid2{display:grid; gap:18px; grid-template-columns:1fr}
+  @media (min-width:760px){.grid2{grid-template-columns:1fr 1fr}}
+  .grid3{display:grid; gap:14px; grid-template-columns:1fr}
+  @media (min-width:700px){.grid3{grid-template-columns:repeat(3,1fr)}}
+
+  .card{
+    border:1px solid var(--line); background:linear-gradient(180deg, rgba(11,20,29,.86), rgba(7,12,18,.86));
+    padding:20px 20px 18px; border-radius:3px; position:relative;
+  }
+  .card.hi{border-color:rgba(34,211,238,.34); box-shadow:0 0 0 1px rgba(34,211,238,.05) inset, 0 26px 60px -50px rgba(34,211,238,.9)}
+  .card h4{
+    font-family:var(--mono); font-size:11px; letter-spacing:.15em; text-transform:uppercase;
+    margin:0 0 10px; color:var(--cyan); font-weight:600;
+  }
+  .card.good h4{color:var(--green)}
+  .card.warn h4{color:var(--amber)}
+  .card.bad h4{color:var(--red)}
+  .card p:last-child{margin-bottom:0}
+  .card p{font-size:14px}
+  .card ul{margin:0; padding-left:18px; font-size:13.6px; color:#b3c5d4}
+  .card li{margin-bottom:7px}
+  .card li::marker{color:var(--cyan-deep)}
+
+  .pill{
+    display:inline-flex; align-items:center; gap:6px;
+    font-family:var(--mono); font-size:10px; letter-spacing:.12em; text-transform:uppercase;
+    padding:2.5px 8px; border-radius:100px; border:1px solid var(--line-2); color:var(--muted);
+    white-space:nowrap;
+  }
+  .pill.ok{color:var(--green); border-color:rgba(52,211,153,.4); background:rgba(52,211,153,.06)}
+  .pill.warn{color:var(--amber); border-color:rgba(251,191,36,.36); background:rgba(251,191,36,.06)}
+  .pill.bad{color:var(--red); border-color:rgba(251,113,133,.36); background:rgba(251,113,133,.06)}
+  .pill.info{color:var(--cyan); border-color:rgba(34,211,238,.36); background:rgba(34,211,238,.06)}
+
+  /* ---------- terminal / pre ---------- */
+  .term{
+    border:1px solid var(--line-2); background:#04090e; border-radius:3px; overflow:hidden;
+    margin:18px 0; display:flex; flex-direction:column;
+  }
+  .term pre{flex:1 1 auto}
+  .term .bar{
+    display:flex; align-items:center; gap:8px; padding:8px 12px; border-bottom:1px solid var(--line);
+    background:linear-gradient(180deg, rgba(34,211,238,.05), transparent);
+    font-family:var(--mono); font-size:10px; letter-spacing:.14em; text-transform:uppercase; color:var(--dim);
+  }
+  .term .bar i{width:7px; height:7px; border-radius:50%; background:#22333f; display:inline-block}
+  .term .bar i.g{background:#2f6b56}.term .bar i.a{background:#77601f}.term .bar i.r{background:#7a2f3c}
+  .term pre{margin:0; padding:16px 16px 18px; overflow:auto; font-size:12.4px; line-height:1.62; color:#a9bdcb; white-space:pre; tab-size:2}
+  .term pre::-webkit-scrollbar{height:8px}
+  .term pre::-webkit-scrollbar-thumb{background:#1b2b39; border-radius:8px}
+  .cy{color:var(--cyan)} .gr{color:var(--green)} .am{color:var(--amber)} .rd{color:var(--red)} .dim{color:var(--dim)} .vi{color:var(--violet)}
+  .term .cap{
+    border-top:1px solid var(--line); padding:8px 12px; font-family:var(--mono);
+    font-size:10px; letter-spacing:.1em; color:var(--dim); display:flex; justify-content:space-between; gap:12px;
+  }
+  .copy{
+    font-family:var(--mono); font-size:9.5px; letter-spacing:.13em; text-transform:uppercase;
+    background:transparent; border:1px solid var(--line-2); color:var(--muted);
+    padding:3px 8px; border-radius:2px; cursor:pointer; transition:.15s;
+  }
+  .copy:hover{color:var(--cyan); border-color:var(--cyan-deep)}
+  .copy.done{color:var(--green); border-color:rgba(52,211,153,.5)}
+
+  /* ---------- pipeline ---------- */
+  .pipe{display:grid; gap:10px; margin:22px 0 6px; grid-template-columns:1fr}
+  @media (min-width:820px){.pipe{grid-template-columns:repeat(5,1fr); gap:8px}}
+  .stage{
+    border:1px solid var(--line); background:var(--panel); padding:14px 14px 13px; border-radius:3px;
+    position:relative; min-height:112px;
+  }
+  .stage::after{
+    content:"→"; position:absolute; right:-14px; top:50%; transform:translateY(-50%);
+    color:var(--cyan-deep); font-family:var(--mono); font-size:13px;
+  }
+  .stage:last-child::after{content:""}
+  @media (max-width:819px){.stage::after{content:"↓"; right:50%; top:auto; bottom:-13px; transform:translateX(50%)}}
+  .stage .n{font-family:var(--mono); font-size:9.5px; color:var(--cyan-deep); letter-spacing:.16em; display:block; margin-bottom:7px}
+  .stage .t{font-family:var(--mono); font-size:12.5px; color:var(--text-strong); display:block; margin-bottom:6px}
+  .stage .d{font-size:12px; color:var(--muted); line-height:1.5}
+  .stage.plain .t{color:var(--amber)}
+  .stage.sealed .t{color:var(--green)}
+
+  /* ---------- memory chart ---------- */
+  .chart{margin:20px 0 8px}
+  .chart .axis{
+    display:grid; grid-template-columns:64px 1fr; gap:10px; align-items:center;
+    font-family:var(--mono); font-size:10px; color:var(--dim); margin-bottom:6px;
+  }
+  .chart .ticks{display:flex; justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:4px; margin-right:105px}
+  .row{display:grid; grid-template-columns:64px 1fr; gap:10px; align-items:center; margin-bottom:14px}
+  .row .lbl{font-family:var(--mono); font-size:11.5px; color:#9fb6c8; text-align:right}
+  .bars{display:flex; flex-direction:column; gap:4px}
+  .barline{display:grid; grid-template-columns:1fr 96px; align-items:center; gap:9px; min-height:17px}
+  .track{width:100%; background:rgba(255,255,255,.035); border-radius:1px; overflow:hidden}
+  .bar{
+    height:14px; border-radius:1px;
+    transition:width .9s cubic-bezier(.2,.7,.2,1);
+  }
+  .bar.stream{background:linear-gradient(90deg,#0f6b7d,var(--cyan)); box-shadow:0 0 16px -4px rgba(34,211,238,.6)}
+  .bar.base{background:linear-gradient(90deg,#6b2b36,#b04a5c); opacity:.9}
+  .bar.skip{
+    background:repeating-linear-gradient(135deg,#1b2530,#1b2530 5px,#141c25 5px,#141c25 10px);
+    border:1px dashed #2a3b49;
+  }
+  .barline .num{font-family:var(--mono); font-size:11px; color:#a9bdcb; white-space:nowrap; text-align:left}
+  .barline .num.s{color:var(--cyan)}
+  .barline .num.b{color:#e08b98}
+  .legend{display:flex; flex-wrap:wrap; gap:16px; margin-top:6px; font-family:var(--mono); font-size:10.5px; color:var(--muted); letter-spacing:.06em}
+  .legend span{display:inline-flex; align-items:center; gap:7px}
+  .legend i{width:16px; height:8px; display:inline-block; border-radius:1px}
+  .callout{
+    border-left:2px solid var(--cyan); background:linear-gradient(90deg, rgba(34,211,238,.07), transparent 70%);
+    padding:12px 16px; margin:16px 0; font-size:13.6px; color:#b7c9d8;
+  }
+  .callout b{color:var(--text-strong)}
+  .callout.warn{border-left-color:var(--amber); background:linear-gradient(90deg, rgba(251,191,36,.07), transparent 70%)}
+  .callout.bad{border-left-color:var(--red); background:linear-gradient(90deg, rgba(251,113,133,.07), transparent 70%)}
+
+  /* ---------- tables ---------- */
+  .tw{overflow-x:auto; margin:16px 0; border:1px solid var(--line); border-radius:3px; background:rgba(6,11,16,.6)}
+  table{border-collapse:collapse; width:100%; font-family:var(--mono); font-size:11.8px; min-width:560px}
+  th,td{padding:9px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top}
+  th{
+    font-size:9.6px; letter-spacing:.15em; text-transform:uppercase; color:var(--dim);
+    font-weight:600; background:rgba(10,18,26,.9); position:sticky; top:0;
+  }
+  tbody tr:last-child td{border-bottom:0}
+  tbody tr:hover{background:rgba(34,211,238,.03)}
+  td.num, th.num{text-align:right; font-variant-numeric:tabular-nums}
+  .yes{color:var(--green)} .no{color:var(--red)} .neu{color:var(--amber)}
+  .tnote{font-size:12px; color:var(--dim); margin:8px 0 0; font-family:var(--sans)}
+
+  /* ---------- heatmap ---------- */
+  .tabs{display:inline-flex; border:1px solid var(--line-2); border-radius:2px; overflow:hidden; margin:6px 0 14px}
+  .tabs button{
+    font-family:var(--mono); font-size:10.5px; letter-spacing:.15em; text-transform:uppercase;
+    background:transparent; color:var(--muted); border:0; padding:8px 16px; cursor:pointer; transition:.16s;
+  }
+  .tabs button + button{border-left:1px solid var(--line-2)}
+  .tabs button[aria-selected="true"]{color:#04121a; background:linear-gradient(180deg,var(--cyan),#0fb9d4); font-weight:600}
+  .heat{min-width:640px}
+  .heat td.num{position:relative; font-variant-numeric:tabular-nums; transition:background .4s ease}
+  .heat td.best::after{
+    content:""; position:absolute; inset:4px; border:1px solid rgba(255,255,255,.55); border-radius:1px; pointer-events:none;
+  }
+  .heat td.skipcell{color:var(--dim); background:repeating-linear-gradient(135deg,#101820,#101820 5px,#0a1017 5px,#0a1017 10px)}
+  .scale{display:flex; align-items:center; gap:10px; font-family:var(--mono); font-size:10px; color:var(--dim); margin-top:4px}
+  .scale .ramp{height:9px; width:190px; border-radius:1px; background:linear-gradient(90deg, hsl(194 78% 11%), hsl(190 85% 45%))}
+
+  /* ---------- byte map / framing ---------- */
+  .bytebar{display:flex; height:44px; border:1px solid var(--line-2); border-radius:2px; overflow:hidden; margin:14px 0 0; font-family:var(--mono)}
+  .bytebar div{
+    display:flex; align-items:center; justify-content:center; overflow:hidden;
+    font-size:9px; letter-spacing:.03em; color:#04121a; border-right:1px solid rgba(0,0,0,.45);
+    white-space:nowrap; transition:filter .16s;
+  }
+  .bytebar div:last-child{border-right:0}
+  .bytebar div:hover{filter:brightness(1.22)}
+  .legend2{display:grid; gap:6px; margin-top:16px; grid-template-columns:1fr}
+  @media (min-width:700px){.legend2{grid-template-columns:1fr 1fr}}
+  .legend2 div{display:grid; grid-template-columns:10px 1fr auto; gap:9px; align-items:baseline; font-family:var(--mono); font-size:11px; color:#a9bdcb}
+  .legend2 i{width:10px; height:10px; border-radius:1px; display:block; transform:translateY(1px)}
+  .legend2 .r{color:var(--dim); font-size:10.5px; text-align:right; white-space:nowrap}
+
+  .framebar{display:flex; gap:5px; align-items:stretch; margin:2px 0 0; font-family:var(--mono)}
+  .fb{
+    border:1px solid var(--line-2); border-radius:2px; display:flex; flex-direction:column;
+    justify-content:center; padding:7px 9px; font-size:9.5px; letter-spacing:.06em;
+    color:var(--muted); background:rgba(255,255,255,.02); min-width:0;
+  }
+  .fb.head{flex:1 1 54%; border-color:rgba(34,211,238,.4);
+    background:linear-gradient(180deg,rgba(34,211,238,.11),rgba(34,211,238,.03)); color:var(--text)}
+  .fb.head b{display:block; color:var(--cyan); font-weight:600; font-size:10px; letter-spacing:.13em; text-transform:uppercase; margin-bottom:3px}
+  .fb.head span{font-size:9px; color:#7f95a9; overflow:hidden; white-space:normal; line-height:1.45}
+  .fb.rec{flex:1 1 11%; flex-direction:row; gap:0; padding:0; overflow:hidden;
+    border-color:rgba(52,211,153,.34); background:rgba(52,211,153,.05)}
+  .fb.rec i{flex:1; display:grid; place-items:center; font-style:normal; font-size:9.5px; color:#9fb6c8; min-width:0}
+  .fb.rec em{flex:0 0 46%; display:grid; place-items:center; font-style:normal; font-size:8.5px;
+    color:var(--green); background:rgba(52,211,153,.13); border-left:1px solid rgba(52,211,153,.3); letter-spacing:0}
+  .fb.dots{flex:0 0 auto; border:0; background:none; color:var(--dim); padding:0 3px; font-size:15px; justify-content:center}
+
+  .formulas{display:grid; gap:1px; background:var(--line); border:1px solid var(--line); border-radius:2px; margin-top:16px}
+  .formulas > div{
+    display:grid; grid-template-columns:1fr; gap:2px 14px; padding:9px 12px; background:rgba(7,13,19,.85);
+    font-family:var(--mono); font-size:11.4px;
+  }
+  @media (min-width:640px){.formulas > div{grid-template-columns:118px minmax(0,1fr) auto; align-items:baseline}}
+  .formulas .k{color:var(--muted); font-size:10px; letter-spacing:.09em; text-transform:uppercase}
+  .formulas .e{color:#a9bdcb; white-space:nowrap; overflow-x:auto}
+  .formulas .v{color:var(--cyan); font-size:10.5px; white-space:nowrap}
+
+  /* ---------- grades ---------- */
+  .grades{display:grid; gap:12px; grid-template-columns:1fr}
+  @media (min-width:700px){.grades{grid-template-columns:1fr 1fr}}
+  .grade{display:grid; grid-template-columns:44px 1fr; gap:14px; align-items:start; border:1px solid var(--line); padding:14px; border-radius:3px; background:rgba(9,16,23,.7)}
+  .grade .g{
+    font-family:var(--mono); font-size:19px; color:var(--green); border:1px solid rgba(52,211,153,.28);
+    background:rgba(52,211,153,.07); width:44px; height:44px; display:grid; place-items:center; border-radius:2px;
+  }
+  .grade.b .g{color:var(--amber); border-color:rgba(251,191,36,.3); background:rgba(251,191,36,.07)}
+  .grade .t{font-family:var(--mono); font-size:11px; letter-spacing:.12em; text-transform:uppercase; color:var(--text-strong); margin-bottom:4px}
+  .grade .d{font-size:12.6px; color:var(--muted); line-height:1.55}
+
+  /* ---------- roadmap ---------- */
+  ol.road{list-style:none; counter-reset:r; margin:8px 0 0; padding:0}
+  ol.road li{
+    counter-increment:r; position:relative; padding:12px 0 12px 46px;
+    border-bottom:1px solid var(--line); font-size:14px; color:#b3c5d4;
+  }
+  ol.road li:last-child{border-bottom:0}
+  ol.road li::before{
+    content:"0" counter(r); position:absolute; left:0; top:12px;
+    font-family:var(--mono); font-size:10.5px; color:var(--cyan-deep); letter-spacing:.1em;
+  }
+  ol.road strong{color:var(--text-strong); font-weight:600}
+  ol.road .why{display:block; color:var(--dim); font-size:12.4px; margin-top:3px}
+
+  /* ---------- footer ---------- */
+  footer{border-top:1px solid var(--line); margin-top:64px; padding-top:26px; display:grid; gap:18px; grid-template-columns:1fr}
+  @media (min-width:760px){footer{grid-template-columns:1.4fr 1fr}}
+  footer .f{font-family:var(--mono); font-size:10.5px; letter-spacing:.1em; color:var(--dim); line-height:1.9}
+  footer .f b{color:var(--muted); font-weight:500}
+
+  .reveal{opacity:1; transform:none}
+  html.js-reveal .reveal{opacity:0; transform:translateY(10px); transition:opacity .5s ease, transform .5s ease}
+  html.js-reveal .reveal.in{opacity:1; transform:none}
+  @media print{html.js-reveal .reveal{opacity:1 !important; transform:none !important}}
+
+  ::selection{background:rgba(34,211,238,.28); color:#fff}
+
+  @media print{
+    html,body{background:#fff !important; color:#111 !important}
+    body::before,#scrollbar,.rail,.hero-actions,.copy,.tabs,.term .bar,.legend i,.scale{display:none !important}
+    .shell{display:block; padding:0}
+    /* one blanket colour, then re-assert the few semantic ones */
+    body *{color:#111 !important; text-shadow:none !important; box-shadow:none !important}
+    .yes,.card.good h4,.pill.ok,.barline .num.s{color:#0a6b3f !important}
+    .no,.card.bad h4,.pill.bad,.barline .num.b{color:#a01b2c !important}
+    .neu,.card.warn h4,.pill.warn{color:#8a6100 !important}
+    .cy,.card h4,.card h4,.term .cy,.tile .v,.fb.head b,.formulas .v,h1,h2{color:#0a5a6b !important}
+    .card,.term,.tw,.stage,.tile,.grade,.callout,.formulas > div,.bytebar,.framebar{
+      background:#fff !important; border-color:#c7c7c7 !important;
+    }
+    pre.wordmark{color:#0b6f83 !important}
+    th{background:#eef1f3 !important}
+    tr,td,th{border-color:#d5d5d5 !important}
+    .heat td{background:#f3f6f7 !important}
+    .heat td.best::after{border-color:#333 !important}
+    .bytebar div{border-color:rgba(0,0,0,.25) !important}
+    .bar.stream{background:#0e7490 !important}
+    .bar.base{background:#b04a5c !important}
+    .bar.skip{background:#ececec !important}
+    .track{background:#eee !important}
+    a{color:#0b6b7d !important; border-bottom-color:#9cc7d1 !important}
+    section{padding-top:26px}
+    .card,.stage,.term,.tw,.grade,.callout,.tiles{break-inside:avoid}
+    h2,h3{break-after:avoid}
+  }
+</style>
+</head>
+<body>
+<div id="scrollbar" aria-hidden="true"></div>
+
+<div class="shell">
+
+  <nav class="rail" aria-label="Report sections">
+    <div class="rail-inner">
+      <p class="brand">Surfaces</p>
+      <a href="#overview"><span class="n">01</span>Overview</a>
+      <a href="#pipeline"><span class="n">02</span>Pipeline</a>
+      <a href="#architecture"><span class="n">03</span>Architecture</a>
+      <a href="#crypto"><span class="n">04</span>Crypto core</a>
+      <a href="#format"><span class="n">05</span>Container</a>
+      <a href="#transfer"><span class="n">06</span>Transfer</a>
+      <a href="#benchmarks"><span class="n">07</span>Benchmarks</a>
+      <a href="#security"><span class="n">08</span>Security</a>
+      <a href="#quality"><span class="n">09</span>Quality</a>
+      <a href="#findings"><span class="n">10</span>Findings</a>
+      <a href="#limits"><span class="n">11</span>Limits</a>
+      <a href="#repro"><span class="n">12</span>Reproduce</a>
+      <p class="foot">v1.0.0 · MIT<br>CPython 3.13.5<br>Windows 11</p>
+    </div>
+  </nav>
+
+  <main class="main">
+
+  <header class="hero">
+    <div class="statusline">
+      <span><span class="dot"></span> build green</span>
+      <span class="sep">/</span><span>160 tests · 0 fail</span>
+      <span class="sep">/</span><span>240 bench rows · 0 fail</span>
+      <span class="sep">/</span><span>v1.0.0 · MIT</span>
+    </div>
+
+<pre class="wordmark" aria-label="SecureStream">╔═╗╔═╗╔═╗╦ ╦╦═╗╔═╗╔═╗╔╦╗╦═╗╔═╗╔═╗╔╦╗
+╚═╗║╣ ║  ║ ║╠╦╝║╣ ╚═╗ ║ ╠╦╝║╣ ╠═╣║║║
+╚═╝╚═╝╚═╝╚═╝╩╚═╚═╝╚═╝ ╩ ╩╚═╚═╝╩ ╩╩ ╩</pre>
+
+    <h1>Chunked encryption that never grows with the file<span class="cursor" aria-hidden="true"></span></h1>
+    <p class="lede">
+      SecureStream encrypts files with <strong>AES-256-GCM in 4 KiB–16 MiB chunks</strong>, wraps a
+      per-file key under an <strong>Argon2id</strong>-derived KEK, and moves the result between two
+      machines over plain TCP. The engineering claim is narrow enough to be measurable:
+      <strong>peak memory stays at ~96 MiB whether the input is 100 MB or 5 GiB</strong>.
+    </p>
+    <p class="lede small" style="margin-top:10px">
+      4,097 lines of package code · 21 modules · 2,064 lines of tests · 942 lines of documentation ·
+      zero runtime dependencies beyond <span class="mono">cryptography</span>, <span class="mono">argon2-cffi</span> and <span class="mono">rich</span>.
+    </p>
+
+    <div class="hero-actions">
+      <a class="btn" href="#benchmarks">Read the measurements</a>
+      <a class="btn ghost" href="#overview">Assessment ↓</a>
+      <a class="btn ghost" href="#repro">Reproduce locally</a>
+    </div>
+  </header>
+
+  <div class="tiles" role="list" aria-label="Headline metrics">
+    <div class="tile accent" role="listitem">
+      <span class="k">Peak RSS · 100 MB → 5 <span class="uc">GiB</span></span>
+      <span class="v">96.0–96.2<span class="u">MiB</span></span>
+      <span class="s">flat across a 51× input increase</span>
+    </div>
+    <div class="tile good" role="listitem">
+      <span class="k">Memory advantage · 1 GB</span>
+      <span class="v">21.6<span class="u">×</span></span>
+      <span class="s">96.2 MiB vs 2,080.8 MiB whole-file</span>
+    </div>
+    <div class="tile" role="listitem">
+      <span class="k">Test suite</span>
+      <span class="v">160<span class="u">passed</span></span>
+      <span class="s">10-test gate · 40 attack tests</span>
+    </div>
+    <div class="tile" role="listitem">
+      <span class="k">Benchmark campaign</span>
+      <span class="v">240<span class="u">rows</span></span>
+      <span class="s">224 ok · 16 RAM-guard skips · 0 failures</span>
+    </div>
+    <div class="tile" role="listitem">
+      <span class="k">Container header</span>
+      <span class="v">118<span class="u">bytes</span></span>
+      <span class="s">every field authenticated, none trusted</span>
+    </div>
+    <div class="tile" role="listitem">
+      <span class="k">Ciphertext overhead · 5 <span class="uc">GiB</span></span>
+      <span class="v">5,238<span class="u">bytes</span></span>
+      <span class="s">at 16 MiB chunks — 0.0001 % of input</span>
+    </div>
+  </div>
+
+  <!-- ============ 01 OVERVIEW ============ -->
+  <section id="overview">
+    <div class="sechead"><span class="secnum">01</span><h2>What this project actually is</h2></div>
+    <p class="sub">A one-page read before the detail: the thesis, the evidence, and where the honest edges are.</p>
+
+    <div class="grid2">
+      <div class="card hi reveal">
+        <h4>The thesis</h4>
+        <p>
+          Whole-file authenticated encryption is the default shape for “encrypt this file”, and it is
+          arithmetically doomed for large inputs: <code>AESGCM.encrypt</code> holds plaintext and
+          ciphertext simultaneously, measured here at <strong>2.03× the input</strong>. A 5 GiB file therefore
+          needs ~10 GiB of RAM — impossible on the 7.73 GiB host used for this project.
+        </p>
+        <p>
+          Streaming authenticated chunks removes the constraint without inventing cryptography: a
+          per-file random DEK, a KEK wrapped by Argon2id, an indexed nonce, and a header bound into
+          every chunk’s AAD. Memory becomes <strong>O(chunk)</strong> instead of <strong>O(file)</strong>, and the
+          security properties become checkable rather than aspirational.
+        </p>
+      </div>
+      <div class="card reveal">
+        <h4>Scope discipline as a feature</h4>
+        <p>
+          No TLS, no peer authentication, no discovery, no cloud relay, no resume, no compression, no
+          parallel chunk crypto, no GUI. Each omission is documented as a decision with a consequence,
+          not as an oversight — including the one that matters most:
+        </p>
+        <p class="small" style="color:#e7b0b8">
+          the container protects the file, the channel does not authenticate the peer. An active
+          LAN attacker can impersonate a receiver.
+        </p>
+        <p class="small">
+          That is why the deliverable reads as an engineering evaluation rather than a product claim.
+        </p>
+      </div>
+    </div>
+
+    <h3>Report card</h3>
+    <div class="grades">
+      <div class="grade reveal">
+        <div class="g">A</div>
+        <div><div class="t">Constant-memory objective</div>
+        <div class="d">Flat 96.0–96.2 MiB from 100 MB to 5 GiB, measured in isolated subprocesses with <span class="mono">psutil</span> peak working set — not estimated. The constant-memory result is real and reproducible.</div></div>
+      </div>
+      <div class="grade reveal">
+        <div class="g">A−</div>
+        <div><div class="t">Cryptographic construction</div>
+        <div class="d">Standard primitives, nonce injectivity by construction, header authenticated twice, pinned KDF tuple, no filename in the container. Marked down only for what it explicitly excludes: peer authentication and replay defence.</div></div>
+      </div>
+      <div class="grade reveal">
+        <div class="g">A−</div>
+        <div><div class="t">Test rigour</div>
+        <div class="d">160 tests, every failure test also asserting no destination file and no <span class="mono">.part</span> residue. Two real crypto findings were caught and fixed by review. The gap is transport: loopback only, never two real machines.</div></div>
+      </div>
+      <div class="grade b reveal">
+        <div class="g">B+</div>
+        <div><div class="t">Documentation fidelity</div>
+        <div class="d">Unusually good prose and threat modelling. But two published figures do not reconcile with the committed <span class="mono">results.csv</span> — see <a href="#quality">§09</a>. Peak-RSS numbers reproduce exactly; throughput and one overhead table do not.</div></div>
+      </div>
+      <div class="grade b reveal">
+        <div class="g">B</div>
+        <div><div class="t">Operational polish</div>
+        <div class="d">Windows-first evidence, editable install only, and the console script needs a manual <span class="mono">PATH</span> fix on the development machine. <span class="mono">py -m securestream</span> is the dependable entry point.</div></div>
+      </div>
+      <div class="grade reveal">
+        <div class="g">A</div>
+        <div><div class="t">Honesty of the write-up</div>
+        <div class="d">The docs volunteer that chunked throughput “wins” through memory pressure rather than cipher speed, that 3 trials on a laptop prove little under 15 %, and that the TTY experience is verified by inspection. That is rarer than the code.</div></div>
+      </div>
+    </div>
+
+    <h3>The 30-second tour</h3>
+    <div class="grid3">
+      <div class="card reveal"><h4>Encrypt</h4><p class="small">Snapshot size → fresh salt, nonce prefix, wrap nonce, random DEK → derive KEK → wrap DEK into a placeholder header → seal chunk <em>i</em> → write one record → rename <span class="mono">.part</span>.</p></div>
+      <div class="card reveal"><h4>Decrypt</h4><p class="small">Read 118 bytes → validate structure and exact file size <em>before</em> any Argon2 → derive KEK → unwrap DEK → authenticate record by record → rename only after the final tag.</p></div>
+      <div class="card reveal"><h4>Transfer</h4><p class="small">Validate container, hash it, offer name/size/SHA-256/header → human approves → raw byte stream into <span class="mono">.part</span> → verify count, digest and header → rename.</p></div>
+    </div>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 02 PIPELINE ============ -->
+  <section id="pipeline">
+    <div class="sechead"><span class="secnum">02</span><h2>One direction of trust</h2></div>
+    <p class="sub">Five stages, each of which fails closed. Plaintext exists on disk only as an unreachable <span class="mono">.part</span> file, and only until the last tag verifies.</p>
+
+    <div class="pipe">
+      <div class="stage plain reveal"><span class="n">STAGE 1</span><span class="t">Plaintext</span><span class="d">Source file, size snapshotted once. Chunk geometry chosen (default 1 MiB).</span></div>
+      <div class="stage sealed reveal"><span class="n">STAGE 2</span><span class="t">Seal</span><span class="d">Record <em>i</em> = AES-256-GCM(plaintext, nonce = prefix‖i, AAD = header‖i‖final).</span></div>
+      <div class="stage reveal"><span class="n">STAGE 3</span><span class="t">Container</span><span class="d">118-byte authenticated header + N records on disk. No filename stored, ever.</span></div>
+      <div class="stage reveal"><span class="n">STAGE 4</span><span class="t">Transport</span><span class="d">Plain TCP, framed JSON control, raw data phase, human approval gate.</span></div>
+      <div class="stage reveal"><span class="n">STAGE 5</span><span class="t">Verify → rename</span><span class="d">Count, SHA-256, header echo, then atomic rename. Never clobbers.</span></div>
+    </div>
+
+    <div class="callout">
+      <b>The load-bearing detail:</b> <code>cryptography</code>’s GCM <code>update()</code> returns plaintext
+      <em>before</em> <code>finalize()</code> checks the tag. That behaviour, measured during development,
+      is why decrypted bytes only ever land in a <span class="mono">.part</span> file that is renamed after full
+      authentication. A tag failure leaves nothing reachable.
+    </div>
+
+    <div class="term reveal">
+      <div class="bar"><i class="g"></i><i class="a"></i><i class="r"></i><span>encrypt · report.pdf</span></div>
+<pre>+---------------------------- ENCRYPTION COMPLETE ----------------------------+
+|         Source:  report.pdf                                                 |
+|    Destination:  report.pdf.secure                                          |
+| Plaintext Size:  24.6 MiB                                                   |
+| Container Size:  24.6 MiB                                                   |
+|     Chunk Size:  1.0 MiB                                                    |
+|    Chunk Count:  25                                                         |
+|        Elapsed:  0.312 s                                                    |
+|     Throughput:  78.85 MiB/s                                                |
+|       Peak RSS:  97.2 MiB                                                   |
++-----------------------------------------------------------------------------+</pre>
+      <div class="cap"><span>verbatim from README.md — the double border degrades to ASCII on legacy code pages</span><button class="copy" data-copy="securestream encrypt report.pdf --chunk-size 1M">copy cmd</button></div>
+    </div>
+
+    <p class="small">
+      Exit codes are part of the interface: <span class="mono">0</span> success,
+      <span class="mono">2</span> authentication/format failure, <span class="mono">3</span> network failure,
+      <span class="mono">4</span> usage, <span class="mono">130</span> interrupted. Every expected failure is a typed
+      exception carrying its own code, so mapping happens in exactly one place.
+    </p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 03 ARCHITECTURE ============ -->
+  <section id="architecture">
+    <div class="sechead"><span class="secnum">03</span><h2>Three layers, no framework</h2></div>
+    <p class="sub">Imports flow <span class="mono">terminal → {crypto, network} → core</span> and never backwards. The crypto layer has no idea a terminal exists; benchmark workers import only crypto, so progress redraws cannot distort a measurement.</p>
+
+    <div class="grid2">
+      <div class="card reveal">
+        <h4>Dependency direction</h4>
+<pre class="mono" style="font-size:11.6px; line-height:1.75; color:#9fb6c8; margin:0; white-space:pre; overflow:auto">terminal/interface.py
+   │  rich CLI · menus · panels · exit codes
+   ├──▶ crypto/*    container · keys · streaming · baseline
+   └──▶ network/*   framing · sender · receiver
+              │
+              ▼
+           core/*    errors · progress · filesystem</pre>
+      </div>
+      <div class="card reveal">
+        <h4>Structural facts</h4>
+        <ul>
+          <li><strong>4,097</strong> lines across <strong>21</strong> modules; 109 functions, 27 classes.</li>
+          <li><code>container.py</code> (682 lines) is pure structure — no AES, no Argon2, no I/O.</li>
+          <li><code>core/errors.py</code> carries <span class="mono">exit_code</span> on the exception itself.</li>
+          <li><code>core/events.py</code>’s <span class="mono">report()</span> swallows renderer failures, so a broken UI can never abort crypto or mask an auth error.</li>
+          <li><code>terminal/theme.py</code> is the only module that decides about colour, glyphs or animation.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Module map</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Module</th><th>Responsibility</th><th class="num">Lines</th></tr></thead>
+        <tbody>
+          <tr><td>crypto/container.py</td><td>118-byte header: build, parse, validate, AAD helpers, size preflight</td><td class="num">682</td></tr>
+          <tr><td>terminal/interface.py</td><td>argparse surface, action registry, menu, panels, non-TTY fallback</td><td class="num">639</td></tr>
+          <tr><td>crypto/baseline.py</td><td>Whole-file AES-GCM reference (<span class="mono">SSTB</span>), benchmark only</td><td class="num">381</td></tr>
+          <tr><td>network/receiver.py</td><td>Bind/accept, offer validation, approval, atomic receive</td><td class="num">342</td></tr>
+          <tr><td>crypto/decrypt.py</td><td><span class="mono">StreamDecryptor</span>: per-chunk open, final-sequence enforcement</td><td class="num">302</td></tr>
+          <tr><td>terminal/theme.py</td><td>Palette, box styles, glyph set, capability detection, renderers</td><td class="num">295</td></tr>
+          <tr><td>crypto/encrypt.py</td><td><span class="mono">StreamEncryptor</span>: per-chunk seal, ordering enforcement</td><td class="num">276</td></tr>
+          <tr><td>core/fsutil.py</td><td><span class="mono">atomic_output</span>, name sanitising, <span class="mono">unique_path</span>, free space, peak RSS</td><td class="num">264</td></tr>
+          <tr><td>network/sender.py</td><td>Pre-flight validation, offer, streaming upload, result handling</td><td class="num">234</td></tr>
+          <tr><td>crypto/key_manager.py</td><td>Argon2id KEK, DEK generation, wrap/unwrap, best-effort zeroing</td><td class="num">206</td></tr>
+          <tr><td>network/protocol.py</td><td>Frames, <span class="mono">recv_exact</span>, message helpers, timeouts</td><td class="num">155</td></tr>
+          <tr><td>core/events.py · core/errors.py</td><td>Progress events and cancel token; typed error hierarchy</td><td class="num">208</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">Line counts from <span class="mono">wc -l</span> on the working tree; the harness (<span class="mono">benchmarks/run_bench.py</span>) adds 1,158 more and is deliberately outside the package.</p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 04 CRYPTO ============ -->
+  <section id="crypto">
+    <div class="sechead"><span class="secnum">04</span><h2>The crypto core</h2></div>
+    <p class="sub">Envelope encryption with a random data key, and nonces that are injective by construction rather than by birthday luck.</p>
+
+    <div class="grid2">
+      <div class="card hi reveal">
+        <h4>Key hierarchy</h4>
+<pre class="mono" style="font-size:11.3px; line-height:1.8; color:#9fb6c8; margin:0; white-space:pre; overflow:auto">password
+   │  Argon2id · salt 16 B · 64 MiB · t=3 · p=4 · v19
+   ▼
+  KEK (32 B)  ──────────────┐
+                            │  AES-256-GCM
+                            │  nonce = wrap_nonce (12 B)
+                            │  AAD   = header[0:70]
+                            ▼
+                    wrapped DEK (48 B)   ← stored in header
+                            │
+                         unwrap
+                            ▼
+                    DEK (32 B, random per file)
+                            │
+        AES-256-GCM per chunk, nonce = prefix(8) ‖ index(u32)
+                            ▼
+                  0101… records + 16-byte tags</pre>
+      </div>
+      <div class="card reveal">
+        <h4>Why the nonces cannot collide</h4>
+        <ul>
+          <li>8 random bytes per container → the nonce space differs between files.</li>
+          <li>Within a container the index is a counter → unique by construction, no birthday bound.</li>
+          <li>Index space bounds a container at 2<sup>32</sup> × 4 KiB = <strong>16 TiB</strong>, far beyond realistic input.</li>
+          <li>KEK uses a separate 12-byte <span class="mono">wrap_nonce</span> under a different key — the two domains never meet.</li>
+          <li>The “is this the last chunk?” flag lives in the <strong>AAD, not the nonce</strong>, keeping the space trivially injective while still detecting truncation.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>What each construction buys</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Property</th><th>Mechanism</th></tr></thead>
+        <tbody>
+          <tr><td class="yes">Order integrity</td><td>Index appears in both nonce and AAD — a moved record authenticates against the wrong position</td></tr>
+          <tr><td class="yes">Completeness</td><td>Final record carries <span class="mono">final_flag = 1</span>; a removed tail fails its own flag check</td></tr>
+          <tr><td class="yes">Deletion detection</td><td><span class="mono">chunk_count</span> and <span class="mono">original_size</span> are authenticated; preflight enforces exact size</td></tr>
+          <tr><td class="yes">Substitution / splicing</td><td>Fresh random DEK per container — two containers share no chunk key at all</td></tr>
+          <tr><td class="yes">Metadata integrity</td><td>Header authenticated twice: as wrap AAD <em>and</em> inside every chunk AAD</td></tr>
+          <tr><td class="yes">Truncation / padding</td><td><span class="mono">118 + original_size + 16·chunk_count</span> must equal the file size exactly</td></tr>
+          <tr><td class="yes">Hostile KDF parameters</td><td>Tuple pinned to 65536/3/4 at parse time — a container cannot demand 1 GiB of Argon2 or weaken itself</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">The pinned-tuple rule is the fix for a real review finding: the parameters were originally <em>bounded</em> (8 MiB…1 GiB) rather than approved, which made a container a denial-of-service primitive. A test now patches <span class="mono">derive_kek</span> to prove rejection happens before any derivation.</p>
+
+    <div class="callout warn">
+      <b>Measured KEK cost:</b> 0.073–0.246 s per derivation on the development host, with a 64 MiB
+      peak allocation. That allocation is the process’s memory floor — not the chunk size — which is why
+      small files still report ~96 MiB and why the benchmark times the KDF <em>separately</em> from the
+      data phase.
+    </div>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 05 FORMAT ============ -->
+  <section id="format">
+    <div class="sechead"><span class="secnum">05</span><h2>The container, byte by byte</h2></div>
+    <p class="sub">Fixed 118-byte big-endian header, then <span class="mono">chunk_count</span> records of ciphertext‖tag. No per-record length prefix — boundaries follow from the authenticated header, so a length field cannot be tampered with to reshape the stream.</p>
+
+    <div class="bytebar" role="img" aria-label="Container header layout: magic 4 bytes, version 1, flags 1, original size 8, chunk size 4, chunk count 4, KDF parameters 12, salt 16, nonce prefix 8, wrap nonce 12, wrapped DEK 48 bytes">
+      <div style="flex:0 0 3.3898%; background:#22d3ee" title="0–4 magic 'SSTR'">SSTR</div>
+      <div style="flex:0 0 0.8475%; background:#38bdf8" title="4 version = 1"></div>
+      <div style="flex:0 0 0.8475%; background:#38bdf8" title="5 flags = 0 (reserved)"></div>
+      <div style="flex:0 0 6.7797%; background:#0ea5e9" title="6–14 original_size (u64)">size</div>
+      <div style="flex:0 0 3.3898%; background:#0284c7" title="14–18 chunk_size (u32)">csz</div>
+      <div style="flex:0 0 3.3898%; background:#0284c7" title="18–22 chunk_count (u32)">cnt</div>
+      <div style="flex:0 0 10.1695%; background:#a78bfa" title="22–34 kdf_memory_kib, kdf_time, kdf_parallelism">kdf</div>
+      <div style="flex:0 0 13.5593%; background:#34d399" title="34–50 salt (16 B)">salt</div>
+      <div style="flex:0 0 6.7797%; background:#2dd4bf" title="50–58 nonce_prefix (8 B)">prefix</div>
+      <div style="flex:0 0 10.1695%; background:#fbbf24" title="58–70 wrap_nonce (12 B)">wrap_nonce</div>
+      <div style="flex:0 0 40.6780%; background:#fb7185" title="70–118 wrapped_dek (32 B ciphertext + 16 B tag)">wrapped_dek · 48 B</div>
+    </div>
+
+    <div class="legend2">
+      <div><i style="background:#22d3ee"></i><span>magic</span><span class="r">0–4 · “SSTR”</span></div>
+      <div><i style="background:#38bdf8"></i><span>version / flags</span><span class="r">4–6 · 1 / 0</span></div>
+      <div><i style="background:#0ea5e9"></i><span>original_size</span><span class="r">6–14 · u64</span></div>
+      <div><i style="background:#0284c7"></i><span>chunk_size · chunk_count</span><span class="r">14–22 · u32 ×2</span></div>
+      <div><i style="background:#a78bfa"></i><span>KDF parameters</span><span class="r">22–34 · pinned tuple</span></div>
+      <div><i style="background:#34d399"></i><span>salt</span><span class="r">34–50 · 16 B</span></div>
+      <div><i style="background:#2dd4bf"></i><span>nonce_prefix</span><span class="r">50–58 · 8 B</span></div>
+      <div><i style="background:#fbbf24"></i><span>wrap_nonce</span><span class="r">58–70 · 12 B</span></div>
+      <div><i style="background:#fb7185"></i><span>wrapped_dek</span><span class="r">70–118 · ciphertext ‖ tag</span></div>
+    </div>
+
+    <div class="term reveal" style="margin-top:24px">
+      <div class="bar"><i class="g"></i><i class="a"></i><i class="r"></i><span>record framing</span></div>
+      <div style="padding:16px">
+        <div class="framebar" role="img" aria-label="Container framing: a 118-byte authenticated header followed by chunk_count records, each a ciphertext field plus a 16-byte GCM tag, with no per-record length prefix">
+          <div class="fb head"><b>header · 118 B</b><span>magic · ver · flags · original_size · chunk_size · chunk_count · kdf · salt · prefix · wrap_nonce · wrapped_dek</span></div>
+          <div class="fb rec"><i>ct 0</i><em>tag</em></div>
+          <div class="fb rec"><i>ct 1</i><em>tag</em></div>
+          <div class="fb dots">…</div>
+          <div class="fb rec"><i>ct N−1</i><em>tag</em></div>
+        </div>
+        <p class="tnote" style="margin:10px 0 0">
+          No per-record length prefix: boundaries follow from the authenticated header, so a length
+          field cannot be tampered with to reshape the stream. Body size is exactly
+          <span class="mono">original_size + 16 × chunk_count</span>.
+        </p>
+        <div class="formulas">
+          <div><span class="k">AAD (record i)</span><span class="e mono">header[0:118] ‖ u64(i) ‖ final_flag</span><span class="v">127 B</span></div>
+          <div><span class="k">nonce (i)</span><span class="e mono">nonce_prefix(8) ‖ u32(i)</span><span class="v">12 B</span></div>
+          <div><span class="k">record length</span><span class="e mono">min(chunk_size, remaining) + 16</span><span class="v">17 B … 16 MiB+16</span></div>
+          <div><span class="k">empty input</span><span class="e mono">one 16-byte record</span><span class="v">container = 134 B</span></div>
+        </div>
+      </div>
+      <div class="cap"><span>version 1 · all integers big-endian · no filename field anywhere</span></div>
+    </div>
+
+    <h3>Validation ladder — structural first, crypto second</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th class="num">#</th><th>Check at parse time, before any Argon2 or allocation</th><th>Failure</th></tr></thead>
+        <tbody>
+          <tr><td class="num">1</td><td>Exactly 118 bytes of header (shorter input is a truncated container)</td><td class="no">FormatError</td></tr>
+          <tr><td class="num">2</td><td><span class="mono">magic == SSTR</span>, <span class="mono">version == 1</span>, <span class="mono">flags == 0</span></td><td class="no">FormatError</td></tr>
+          <tr><td class="num">3</td><td><span class="mono">chunk_size</span> is a power of two in 4 KiB … 16 MiB</td><td class="no">FormatError</td></tr>
+          <tr><td class="num">4</td><td>KDF tuple is exactly 65536 / 3 / 4 — no weaker, no hungrier</td><td class="no">FormatError</td></tr>
+          <tr><td class="num">5</td><td><span class="mono">chunk_count == max(1, ceil(size / chunk_size))</span> and ≤ 2³²−1</td><td class="no">FormatError</td></tr>
+          <tr><td class="num">6</td><td>Size preflight: file is exactly <span class="mono">118 + size + 16·count</span></td><td class="no">FormatError</td></tr>
+          <tr><td class="num">7</td><td>DEK unwrap tag (wrong password or edited header)</td><td class="no">AuthError</td></tr>
+          <tr><td class="num">8</td><td>Per-record GCM tag, index, final flag, exact sequence</td><td class="no">AuthError<span class="dim"> + chunk index</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 06 TRANSFER ============ -->
+  <section id="transfer">
+    <div class="sechead"><span class="secnum">06</span><h2>Transport: framed control, raw data, one human</h2></div>
+    <p class="sub">Deliberately minimal: 4-byte big-endian length + UTF-8 JSON control frames, capped at 64 KiB, then an unframed byte stream the receiver reads in <span class="mono">min(256 KiB, remaining)</span> blocks so it can never over-read into a following frame.</p>
+
+    <div class="grid2">
+      <div class="card reveal">
+        <h4>Handshake</h4>
+        <ul>
+          <li><span class="mono">HELLO</span> exchanges <span class="mono">PROTOCOL_VERSION = 1</span>; anything else closes.</li>
+          <li><span class="mono">OFFER</span> carries name, size, SHA-256 and the base64 header.</li>
+          <li>The receiver validates name → size → header parse → geometry agreement → free space, <em>then</em> asks the human.</li>
+          <li><span class="mono">ACCEPT</span> / <span class="mono">REJECT</span>, then raw bytes, then <span class="mono">DONE</span>.</li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <h4>Finalisation is a triple check</h4>
+        <ul>
+          <li><span class="mono">received == size</span></li>
+          <li><span class="mono">sha256(received) == sha256(offered)</span></li>
+          <li>first 118 received bytes equal the offered header bytes</li>
+        </ul>
+        <p class="small" style="margin-top:10px">Any failure deletes the <span class="mono">.part</span> file. Collisions land as <span class="mono">name (1).secure</span> — the original is never touched.</p>
+      </div>
+    </div>
+
+    <h3>Hostile-peer surface</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Attack</th><th>Bound / response</th><th>Exit</th></tr></thead>
+        <tbody>
+          <tr><td>Oversized control frame</td><td>Declared length &gt; 65,536 → close without reading further</td><td class="num">3</td></tr>
+          <tr><td>Truncated / non-UTF-8 / non-object frame</td><td>Strict typing, out-of-order types rejected</td><td class="num">3</td></tr>
+          <tr><td>Offer size disagrees with header geometry</td><td><span class="mono">header.total_size != size</span> → auto-reject before approval</td><td class="num">3</td></tr>
+          <tr><td>Path traversal in offered name</td><td>Basename only, no separators, no device names, ≤ 255 chars</td><td class="num">3</td></tr>
+          <tr><td>Disk exhaustion</td><td>Free space must cover size + 64 MiB headroom</td><td class="num">3</td></tr>
+          <tr><td>Silent peer / mid-stream abort</td><td>Timeouts per control exchange; <span class="mono">.part</span> removed</td><td class="num">3</td></tr>
+          <tr><td>Impersonated receiver</td><td class="neu">not prevented — no TLS, no peer identity</td><td class="num">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">Timeouts: connect 10 s · any control frame 30 s · receiver decision 120 s · data-phase idle 30 s. The docs are candid that effective stall detection is ~3× the configured value, because the receiver applies it per exchange.</p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 07 BENCHMARKS ============ -->
+  <section id="benchmarks">
+    <div class="sechead"><span class="secnum">07</span><h2>The measurement that justifies the design</h2></div>
+    <p class="sub">Recomputed from <span class="mono">benchmarks/results/results.csv</span>: 240 rows, 34 minutes, one host. Medians of three timed trials, warm-ups excluded, each operation in its own subprocess so peak RSS belongs to that operation alone.</p>
+
+    <div class="grid3">
+      <div class="card reveal"><h4>Host</h4><p class="small">12th Gen Intel Core i5-1235U · 10C/12T · 7.73 GiB RAM · Windows 11 (10.0.26300) · CPython 3.13.5 · cryptography 50.0.2 / OpenSSL 4.0.3.</p></div>
+      <div class="card reveal"><h4>Method</h4><p class="small">5 sizes × 5 chunk sizes × (1 warm-up + 3 trials) × encrypt/decrypt, plus a whole-file baseline capped at 1 GB by a RAM guard. Peak RSS from <span class="mono">psutil</span> peak working set.</p></div>
+      <div class="card reveal"><h4>Hygiene</h4><p class="small">Argon2id timed separately with the container’s own salt and subtracted (<span class="mono">data_seconds = elapsed − kdf_seconds</span>) after a defect where the KDF figure was measured from a post-derivation event. Digest verified on every decrypt.</p></div>
+    </div>
+
+    <h3>Peak resident memory</h3>
+    <div class="chart" id="memchart">
+      <div class="axis"><span></span><div class="ticks"><span>0</span><span>525 MiB</span><span>1,050 MiB</span><span>1,575 MiB</span><span>2,100 MiB</span></div></div>
+      <!-- rows injected by script, static fallback below -->
+      <noscript>
+        <p class="small">Enable JavaScript for the chart; the numbers are: 100 MB — chunked 96.1 MiB vs whole-file 232.7 MiB; 500 MB — 96.1 vs 1032.8; 1 GB — 96.2 vs 2080.8; 2 GB — 96.1 vs skipped; 5 GB — 96.0 vs skipped.</p>
+      </noscript>
+    </div>
+
+    <div class="callout">
+      <b>−0.4 % across a 51× increase in input.</b> The ~96 MiB floor is Argon2id’s 64 MiB allocation plus
+      interpreter and buffers — measured in isolation at 64.2 MiB. Meanwhile the whole-file path grows at
+      2.03× the input, so at 5 GiB it would need ~10 GiB on a 7.73 GiB host: not slow, impossible.
+    </div>
+
+    <h3>Throughput, data phase only</h3>
+    <div class="tabs" role="tablist" aria-label="Throughput direction">
+      <button role="tab" id="tab-encrypt" aria-selected="true" aria-controls="heatpanel">Encrypt</button>
+      <button role="tab" id="tab-decrypt" aria-selected="false" aria-controls="heatpanel">Decrypt</button>
+    </div>
+
+    <div id="heatpanel">
+      <div class="tw">
+        <table class="heat" id="heattable"></table>
+      </div>
+      <p class="tnote" style="margin-top:10px">
+        MiB/s, median of 3 trials, KDF excluded. Whole-file cells show the pooled median of the
+        <span class="mono">SSTB</span> baseline across chunk sizes; a dash means the run was recorded as an
+        <span class="mono">oom-skip</span> rather than attempted. Values recomputed from
+        <span class="mono">results.csv</span> for this report.
+      </p>
+      <noscript>
+        <p class="tnote">
+          JavaScript is off, so the heatmap is not drawn. Encrypt medians in MiB/s — 256 KiB / 1 MiB /
+          4 MiB / 8 MiB / 16 MiB — 100 MB: 533.3 / 365.7 / 358.8 / 357.9 / 374.4 · 500 MB: 609.5 / 374.3 /
+          286.3 / 373.7 / 346.3 · 1 GB: 584.8 / 267.2 / 236.4 / 291.3 / 363.7 · 2 GB: 371.2 / 253.6 /
+          200.5 / 308.4 / 249.8 · 5 GB: 181.7 / 186.7 / 205.1 / 308.9 / 308.3. Whole-file: 366.5 / 341.7 /
+          229.6, then RAM-guard skips.
+        </p>
+      </noscript>
+      <div class="scale"><span>slower</span><span class="ramp"></span><span>faster</span></div>
+    </div>
+
+    <div class="grid2" style="margin-top:22px">
+      <div class="card reveal">
+        <h4>What the heatmap says</h4>
+        <ul>
+          <li><strong>256 KiB dominates to ~1 GB</strong> (533–610 MiB/s at 100–500 MB).</li>
+          <li><strong>16 MiB dominates at 5 GiB</strong> (308 MiB/s), where 256 KiB collapses to 182 MiB/s — the crossover sits between 1 and 2 GB.</li>
+          <li>Decryption is consistently slower than encryption: <strong>55–75 %</strong> of encrypt throughput.</li>
+          <li>There is no universally correct chunk size. The 1 MiB default is a compromise, not an optimum.</li>
+          <li>Chunked beats the whole-file baseline at 1 GB (585 vs 230 MiB/s) — but read that as the baseline degrading under its own 2 GiB working set, not as a cipher-speed win.</li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <h4>Ciphertext overhead</h4>
+        <div class="tw" style="margin-top:4px">
+          <table style="min-width:0">
+            <thead><tr><th>Chunk size</th><th class="num">5 GiB overhead</th><th class="num">% of input</th></tr></thead>
+            <tbody>
+              <tr><td>256 KiB</td><td class="num">327,798 B</td><td class="num">0.0061 %</td></tr>
+              <tr><td>1 MiB</td><td class="num">82,038 B</td><td class="num">0.0015 %</td></tr>
+              <tr><td>4 MiB</td><td class="num">20,598 B</td><td class="num">0.0004 %</td></tr>
+              <tr><td>8 MiB</td><td class="num">10,358 B</td><td class="num">0.0002 %</td></tr>
+              <tr><td>16 MiB</td><td class="num">5,238 B</td><td class="num">0.0001 %</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small" style="margin-top:12px"><span class="mono">118 + 16 × ceil(size / chunk_size)</span>. Overhead is never a reason to change chunk size — throughput is.</p>
+      </div>
+    </div>
+
+    <p class="tnote" style="margin-top:18px">
+      Noise floor: medians of three trials on a laptop, so differences under ~15 % should not be treated as
+      real. The 5 GB trials ran late in the campaign; thermal throttling can move absolute numbers by tens
+      of percent, and the sender-side SHA-256 pass is not in these figures.
+    </p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 08 SECURITY ============ -->
+  <section id="security">
+    <div class="sechead"><span class="secnum">08</span><h2>Security posture, stated without marketing</h2></div>
+    <p class="sub">The threat model names five attacker capabilities and is unusually explicit about the fifth: an active LAN attacker who can impersonate a peer and is not stopped.</p>
+
+    <div class="grid2">
+      <div class="card good reveal">
+        <h4>Protected</h4>
+        <ul>
+          <li>File confidentiality — AES-256-GCM under a per-file random DEK.</li>
+          <li>Cheap password guessing — Argon2id 64 MiB / t=3 / p=4, pinned so a container cannot lower it.</li>
+          <li>Bit-flips in ciphertext or tag — failure names the chunk index.</li>
+          <li>Reordered, duplicated or deleted records — index in nonce <em>and</em> AAD.</li>
+          <li>Truncation and padding — authenticated size and count, exact preflight.</li>
+          <li>Metadata tampering — header bound as wrap AAD and inside every chunk AAD.</li>
+          <li>Splicing between containers — no shared chunk key exists.</li>
+          <li>Partial plaintext on disk — write to <span class="mono">.part</span>, rename after the final tag.</li>
+          <li>Accidental overwrite — <span class="mono">unique_path</span> plus <span class="mono">atomic_output</span>.</li>
+          <li>Path traversal — names are never stored in the container; peer names are basenames.</li>
+          <li>Password leakage — prompt or <span class="mono">--password-stdin</span>; never argv, env, logs or panels.</li>
+        </ul>
+      </div>
+      <div class="card bad reveal">
+        <h4>Not protected</h4>
+        <ul>
+          <li><strong>Peer identity.</strong> No TLS, no key exchange. Receiver approval is usability, not authentication.</li>
+          <li><strong>Metadata on the wire.</strong> Container size, chunk count, timing and addresses are visible.</li>
+          <li><strong>Offline guessing.</strong> Argon2id raises the cost; password strength dominates.</li>
+          <li><strong>Replay.</strong> A valid container can be re-delivered forever.</li>
+          <li><strong>Denial of service.</strong> 64 MiB per attempt, stalling peers, no rate limiting.</li>
+          <li><strong>Peer-declared names.</strong> Sanitised, but not evidence of content.</li>
+          <li><strong>Compromised endpoints</strong>, keyloggers, swap files, core dumps, memory forensics.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>Tamper matrix</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Attack on a container</th><th>Result</th><th>Class</th></tr></thead>
+        <tbody>
+          <tr><td>Flip a ciphertext or tag byte</td><td><span class="mono">AuthError</span> naming the chunk index</td><td><span class="pill bad">auth</span></td></tr>
+          <tr><td>Reorder / duplicate / delete a record</td><td><span class="mono">AuthError</span> — index lives in nonce and AAD</td><td><span class="pill bad">auth</span></td></tr>
+          <tr><td>Truncate file, drop last record, append data</td><td><span class="mono">FormatError</span> at the size preflight</td><td><span class="pill warn">format</span></td></tr>
+          <tr><td>Edit any header field</td><td><span class="mono">FormatError</span> if structural, <span class="mono">AuthError</span> if authenticated</td><td><span class="pill warn">format</span></td></tr>
+          <tr><td>Splice records from another container</td><td><span class="mono">AuthError</span> — per-container random DEK</td><td><span class="pill bad">auth</span></td></tr>
+          <tr><td>Supply a 1 GiB-Argon2 header</td><td>Rejected at parse, before any allocation</td><td><span class="pill warn">format</span></td></tr>
+          <tr><td>Wrong password</td><td><span class="mono">AuthError</span> from the DEK unwrap, message deliberately ambiguous</td><td><span class="pill bad">auth</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="tnote">Every one of these is covered by a test that also asserts no destination file exists and no <span class="mono">.part</span> file remains — so a test cannot pass while leaking half-written plaintext.</p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 09 QUALITY ============ -->
+  <section id="quality">
+    <div class="sechead"><span class="secnum">09</span><h2>Verification, and two numbers that do not reconcile</h2></div>
+    <p class="sub">Re-run in this session on CPython 3.13.5: <span class="mono">py -m pytest</span> → <strong>160 passed in 22.37 s</strong>, exit 0; the critical gate collects exactly 10; the security subset collects 40.</p>
+
+    <div class="tw">
+      <table>
+        <thead><tr><th>Suite</th><th class="num">Tests</th><th>What it proves</th></tr></thead>
+        <tbody>
+          <tr><td>unit/test_container.py</td><td class="num">31</td><td>Header layout, offsets, arithmetic, preflight, AAD construction, every rejection field</td></tr>
+          <tr><td>unit/test_core.py</td><td class="num">25</td><td>Atomic output (success, failure, overwrite refusal), name sanitising, <span class="mono">unique_path</span>, sink isolation, cancellation, exit-code mapping</td></tr>
+          <tr><td>unit/test_kdf.py</td><td class="num">14</td><td>Pinned tuple, determinism, salt/password sensitivity, wrap/unwrap failures for wrong KEK, nonce, AAD and tag</td></tr>
+          <tr><td>unit/test_ui_render.py</td><td class="num">11</td><td>Wordmark banner, menu numbering with Exit last, panels name the field or chunk, plain mode emits no ANSI</td></tr>
+          <tr><td>unit/test_network.py</td><td class="num">8</td><td>Frame round-trip, cap enforcement, <span class="mono">recv_exact</span>, loopback send/receive</td></tr>
+          <tr><td>integration/test_roundtrip.py</td><td class="num">12</td><td>0 B…16 KB matrix, partial tails, all 256 byte values, non-ASCII names, digest identity</td></tr>
+          <tr><td>integration/test_cli.py</td><td class="num">9</td><td>Exit codes for success, wrong password, missing input, bad chunk size, existing destination; non-TTY behaviour</td></tr>
+          <tr><td>security/test_tamper.py</td><td class="num">12</td><td>Flips per chunk, truncation, dropped/appended records, swap, duplicate, same-password splice</td></tr>
+          <tr><td>security/test_header_attacks.py</td><td class="num">14</td><td>Ten header tampers split into structural vs authenticated; pre-KDF rejection proven with a patched <span class="mono">derive_kek</span></td></tr>
+          <tr><td>security/test_network_attacks.py</td><td class="num">10</td><td>Hostile offers, oversized frame, mid-stream disconnect, silent peer, wrong protocol version</td></tr>
+          <tr><td>security/test_paths.py</td><td class="num">4</td><td>Traversal and absolute-path offers refused; collision lands as <span class="mono">name (1).secure</span></td></tr>
+          <tr><td><strong>e2e/test_critical_path.py</strong></td><td class="num"><strong>10</strong></td><td>The acceptance gate, marked <span class="mono">critical</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Defects found by review, not by luck</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Where</th><th>Defect</th><th>Resolution</th></tr></thead>
+        <tbody>
+          <tr><td>Crypto review</td><td>KDF parameters were <em>bounded</em> (8 MiB…1 GiB) rather than pinned — container-driven memory exhaustion and weak-cost containers were both possible</td><td>Pinned to 65536/3/4 at parse and build; a test patches <span class="mono">derive_kek</span> to prove rejection happens before derivation</td></tr>
+          <tr><td>Crypto review</td><td><span class="mono">StreamDecryptor</span> trusted a caller-supplied <span class="mono">final</span> flag, so <span class="mono">finish()</span> could accept a shortened stream</td><td>Both stream classes now enforce <span class="mono">final == (index == chunk_count − 1)</span>, exact record length and full-sequence <span class="mono">finish()</span></td></tr>
+          <tr><td>Benchmark</td><td><span class="mono">kdf_seconds</span> was derived from an event gap that measures nothing (the event fires after derivation), inflating every throughput figure</td><td>Standalone timed derivation per worker; <span class="mono">data_seconds = elapsed − kdf_seconds</span></td></tr>
+          <tr><td>Tests</td><td><span class="mono">test_paths.py</span> used an invalid <span class="mono">\e</span> escape, emitting a <span class="mono">SyntaxWarning</span></td><td>Raw strings; verified with <span class="mono">-W error::SyntaxWarning</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Documentation integrity</h3>
+    <div class="callout warn">
+      <b>Two figure drifts, one arithmetic slip.</b> These are reproducibility notes for whoever edits the docs next
+      — not claims that the engineering is wrong:
+    </div>
+    <div class="grid2">
+      <div class="card warn reveal">
+        <h4>Throughput tables predate the committed CSV</h4>
+        <p class="small">
+          <span class="mono">docs/performance-report.md</span> publishes “median of 3 trials” values that differ from
+          medians recomputed from <span class="mono">benchmarks/results/results.csv</span> — by 1–17 %, in both directions,
+          and not one of the 50 per-chunk cells reproduces exactly. Peak-RSS figures, by contrast, match exactly (96.1 / 232.7,
+          96.1 / 1032.8, 96.2 / 2080.9 vs 2080.8). The pattern is consistent with a second campaign having overwritten
+          the CSV after the prose was written.
+        </p>
+        <p class="small" style="margin-top:10px">
+          Example: 100 MB at 256 KiB encrypt — published <strong>460.1</strong>, CSV median <strong>533.3</strong>;
+          5 GiB at 256 KiB — published <strong>201.2</strong>, CSV <strong>181.7</strong>. The README’s headline
+          “356–460 MB/s” band is derived from the older table, so it inherits the drift. Given the documented
+          ±15 % noise floor, either set is defensible — but only one is reproducible from the artefact.
+        </p>
+      </div>
+      <div class="card warn reveal">
+        <h4>Overhead row is labelled 5 GB but is 1 GiB</h4>
+        <p class="small">
+          The same document’s overhead table lists <span class="mono">65,654 B</span> for “5 GB input at 256 KiB”.
+          That value is <span class="mono">118 + 16 × 4096</span> — i.e. 4,096 chunks, which is 1 GiB, not 5 GiB.
+        </p>
+        <p class="small" style="margin-top:10px">
+          The real 5 GiB figure is <strong>327,798 B</strong> (20,480 chunks × 16 B + 118), measured in the CSV and
+          produced by the document’s own formula: <strong>0.0061 %</strong> of input, not 0.0013 %. The
+          conclusion — overhead is negligible, choose chunk size for throughput — survives untouched.
+        </p>
+      </div>
+    </div>
+    <p class="tnote">
+      Verified in this session from the working tree, not from the prose: test counts, exit codes, constants,
+      CSV medians and the overhead arithmetic. Everything in §04–§06 was cross-checked against
+      <span class="mono">container.py</span>, <span class="mono">key_manager.py</span>, <span class="mono">protocol.py</span> and
+      <span class="mono">receiver.py</span>.
+    </p>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 10 FINDINGS ============ -->
+  <section id="findings">
+    <div class="sechead"><span class="secnum">10</span><h2>What the numbers actually establish</h2></div>
+    <p class="sub">Five findings, ordered by how much weight they can carry.</p>
+
+    <div class="grid2">
+      <div class="card hi reveal">
+        <h4>01 · Memory is the real result</h4>
+        <p class="small">Streaming is flat; whole-file is linear. The gap widens exactly as theory predicts — 2.42× at 100 MB, 10.75× at 500 MB, 21.63× at 1 GB — and above ~2 GB the traditional approach is not merely slower but <em>impossible</em> on this hardware. This is the one claim the project can defend without caveats.</p>
+      </div>
+      <div class="card reveal">
+        <h4>02 · The throughput “win” is memory pressure</h4>
+        <p class="small">Chunked equals or beats the baseline at 1 GB (585 vs 230 MiB/s at 256 KiB). The honest reading: the baseline’s own 2 GiB working set degrades its throughput as files grow (366 → 230 MiB/s), while the streaming path keeps a small working set. Not a cipher-speed advantage.</p>
+      </div>
+      <div class="card reveal">
+        <h4>03 · No universal chunk size</h4>
+        <p class="small">256 KiB wins up to ~1 GB; 16 MiB wins at 5 GiB (308 vs 182 MiB/s). Crossover between 1 and 2 GB. Practical guidance: 1 MiB for interactive use, 8–16 MiB for multi-GB sequential jobs — and the project ships that guidance rather than a fake optimum.</p>
+      </div>
+      <div class="card reveal">
+        <h4>04 · Decryption is the slower path</h4>
+        <p class="small">55–75 % of encryption throughput, declining with file size. Consistent with I/O and page-cache pressure rather than AES. Worth measuring on a second machine before quoting either number.</p>
+      </div>
+      <div class="card reveal">
+        <h4>05 · Authored guarantees survive attack</h4>
+        <p class="small">40 security tests, each asserting exception type <em>and</em> the absence of a destination or <span class="mono">.part</span> file. The two review findings were real construction bugs, which is the useful signal: the review found substance, and the fixes are test-covered.</p>
+      </div>
+      <div class="card warn reveal">
+        <h4>06 · The unproven seam is the network</h4>
+        <p class="small">Everything above loopback is manual. A real two-machine transfer, a firewall prompt, and the live TTY menu remain “verified by inspection”. The code is written for it; the evidence is not there yet.</p>
+      </div>
+    </div>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 11 LIMITS ============ -->
+  <section id="limits">
+    <div class="sechead"><span class="secnum">11</span><h2>Limits, then what to build next</h2></div>
+    <p class="sub">The project documents 27 limitations. The ones that change a decision:</p>
+
+    <div class="grid2">
+      <div class="card bad reveal">
+        <h4>Security-teeth limits</h4>
+        <ul>
+          <li>No peer authentication — the single largest gap; a LAN attacker can accept and keep a container.</li>
+          <li>Size and timing are visible; padding to buckets would blunt the leak.</li>
+          <li>Replay is undetectable — no transfer identifier.</li>
+          <li>Key wiping is best effort; immutable copies inside <span class="mono">cryptography</span> and <span class="mono">argon2-cffi</span> are unreachable from Python.</li>
+          <li>Denial of service is cheap: 64 MiB Argon2 per attempt, no rate limiting, stallable peers.</li>
+        </ul>
+      </div>
+      <div class="card reveal">
+        <h4>Operational limits</h4>
+        <ul>
+          <li>Sender hashes the whole file before offering, so a transfer reads the container twice.</li>
+          <li>Effective stall timeout is ~3× the configured value (per-exchange application).</li>
+          <li>Menu exposes 4 actions + Exit; benchmarking and self-tests are shell-only, by decision.</li>
+          <li>Windows-first evidence; Linux untested in practice; <span class="mono">py</span> launcher required.</li>
+          <li>No installer or packaging polish; editable install plus <span class="mono">py -m securestream</span>.</li>
+          <li>~96 MiB floor is not tiny — it is 64 MiB of Argon2 plus runtime.</li>
+        </ul>
+      </div>
+    </div>
+
+    <h3>If this continued, in priority order</h3>
+    <ol class="road">
+      <li class="reveal"><strong>Authenticate peers and protect the channel.</strong> TLS with pinned certificates, or a PAKE (SPAKE2/OPAQUE) bound to the shared password, with control messages bound to the connection.<span class="why">Removes the only gap that changes the security story from “confidential file” to “confidential transfer”.</span></li>
+      <li class="reveal"><strong>Cut the length and timing leak.</strong> Pad to size buckets and/or fixed-rate transfer.<span class="why">Metadata privacy is currently a documented non-property; padding is cheap relative to the alternative.</span></li>
+      <li class="reveal"><strong>Make replay detectable.</strong> A monotonic transfer identifier agreed during the handshake.<span class="why">Today a valid container can be re-delivered forever and the receiver cannot tell.</span></li>
+      <li class="reveal"><strong>Prove the two-machine claim.</strong> One documented LAN run with digests, a firewall prompt and a real TTY.<span class="why">The only remaining verification gap in the implemented scope; everything else is measured.</span></li>
+      <li class="reveal"><strong>Re-run one campaign and wire the prose to the artefact.</strong> Regenerate the throughput and overhead tables from <span class="mono">results.csv</span>, or commit the CSV the tables came from.<span class="why">Cheap, and it removes the only place where the documentation is stronger than the evidence.</span></li>
+      <li class="reveal"><strong>Optional: parallel chunk crypto.</strong> Bounded worker pool over independent chunks, with the same AAD binding.<span class="why">Deliberately excluded today as cost without benefit on a laptop; the construction makes it addable without changing the format.</span></li>
+    </ol>
+  </section>
+
+  <div class="hr"></div>
+
+  <!-- ============ 12 REPRO ============ -->
+  <section id="repro">
+    <div class="sechead"><span class="secnum">12</span><h2>Reproduce every number here</h2></div>
+    <p class="sub">Nothing in this report is quoted from memory: test runs, constants and medians were re-derived from the working tree.</p>
+
+    <div class="grid2">
+      <div class="term reveal">
+        <div class="bar"><i class="g"></i><i class="a"></i><i class="r"></i><span>verify</span></div>
+<pre><span class="dim"># install (editable)</span>
+py -m pip install -e ".[bench,dev]"
+
+<span class="dim"># full suite → 160 passed</span>
+py -m pytest -q
+
+<span class="dim"># acceptance gate → exactly 10</span>
+py -m pytest -m critical -q
+
+<span class="dim"># tamper + network attacks → 40</span>
+py -m pytest tests/security -q
+
+<span class="dim"># version, no install required</span>
+py -m securestream --version
+<span class="gr">SECURESTREAM v1.0.0</span></pre>
+        <div class="cap"><span>CPython 3.13.5 · pytest 9.x</span><button class="copy" data-copy="py -m pytest -q">copy</button></div>
+      </div>
+
+      <div class="term reveal">
+        <div class="bar"><i class="g"></i><i class="a"></i><i class="r"></i><span>benchmark</span></div>
+<pre><span class="dim"># quick smoke</span>
+py benchmarks/run_bench.py --smoke
+
+<span class="dim"># full campaign (~35 min, ~15 GB disk)</span>
+py benchmarks/run_bench.py \
+    --sizes 100MB,500MB,1GB,2GB,5GB \
+    --chunks 256KB,1MB,4MB,8MB,16MB \
+    --trials 3
+
+<span class="dim"># writes → results.csv · machine.json · 3 PNGs</span>
+<span class="dim"># rows are fsynced individually; --resume continues</span></pre>
+        <div class="cap"><span>medians are recomputed from the CSV, not from the prose</span></div>
+      </div>
+    </div>
+
+    <div class="callout" style="margin-top:22px">
+      <b>Reading order if you have ten minutes:</b> <span class="mono">README.md</span> (claims) →
+      <span class="mono">docs/crypto-design.md</span> (construction) →
+      <span class="mono">docs/performance-report.md</span> (evidence, with the two drifts noted in §09) →
+      <span class="mono">docs/threat-model.md</span> (what it does not do).
+    </div>
+
+    <h3>Repository shape</h3>
+    <div class="tw">
+      <table>
+        <thead><tr><th>Path</th><th>Contents</th><th class="num">Size</th></tr></thead>
+        <tbody>
+          <tr><td>securestream/</td><td>21 modules in four layers: core, crypto, network, terminal</td><td class="num">4,097 lines</td></tr>
+          <tr><td>tests/</td><td>unit · integration · security · e2e; 13 files</td><td class="num">2,064 lines</td></tr>
+          <tr><td>benchmarks/</td><td>campaign harness + <span class="mono">results.csv</span>, <span class="mono">machine.json</span>, 3 plots</td><td class="num">1,158 lines</td></tr>
+          <tr><td>docs/</td><td>architecture · crypto · container · protocol · threat model · testing · performance · limitations · demo · status</td><td class="num">942 lines · ~8,060 words</td></tr>
+          <tr><td>pyproject.toml</td><td>MIT · Python ≥ 3.13 · 3 runtime deps · console script</td><td class="num">—</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>
+    <div class="f">
+      <b>SecureStream v1.0.0</b> — engineering report compiled from the repository’s own evidence:
+      <span class="mono">results.csv</span> medians, a fresh test run, and source inspection of
+      <span class="mono">container.py</span>, <span class="mono">key_manager.py</span>, <span class="mono">encrypt.py</span>,
+      <span class="mono">decrypt.py</span>, <span class="mono">protocol.py</span>, <span class="mono">receiver.py</span>,
+      <span class="mono">theme.py</span> and <span class="mono">run_bench.py</span>.<br>
+      Claimed by the project, not by this report: the two-machine LAN demo and live TTY behaviour.
+    </div>
+    <div class="f">
+      <b>Units</b> MiB/s and MiB throughout, as the harness records them (1 MiB = 1,048,576 B).<br>
+      <b>Campaign</b> 2026-11-20 16:16→16:50 UTC · 240 rows · 224 ok · 16 RAM-guard skips · 0 failures.<br>
+      <b>Print</b> this page for a light-background PDF; charts and tables are laid out for A4.
+    </div>
+  </footer>
+
+  </main>
+
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* Reveal animations are opt-in: without this class every .reveal element is
+     fully visible, so a JS failure or a print never hides content. */
+  document.documentElement.classList.add("js-reveal");
+
+  /* ---------------- data (medians recomputed from results.csv) ---------------- */
+  var CHUNKS = ["256 KiB", "1 MiB", "4 MiB", "8 MiB", "16 MiB"];
+  var MEM = [
+    { size: "100 MB", stream: 96.1, base: 232.7 },
+    { size: "500 MB", stream: 96.1, base: 1032.8 },
+    { size: "1 GB",   stream: 96.2, base: 2080.8 },
+    { size: "2 GB",   stream: 96.1, base: null },
+    { size: "5 GB",   stream: 96.0, base: null }
+  ];
+  var DATA = {
+    encrypt: {
+      baseline: [366.5, 341.7, 229.6, null, null],
+      rows: [
+        { size: "100 MB", v: [533.3, 365.7, 358.8, 357.9, 374.4] },
+        { size: "500 MB", v: [609.5, 374.3, 286.3, 373.7, 346.3] },
+        { size: "1 GB",   v: [584.8, 267.2, 236.4, 291.3, 363.7] },
+        { size: "2 GB",   v: [371.2, 253.6, 200.5, 308.4, 249.8] },
+        { size: "5 GB",   v: [181.7, 186.7, 205.1, 308.9, 308.3] }
+      ]
+    },
+    decrypt: {
+      baseline: [244.2, 278.9, 222.2, null, null],
+      rows: [
+        { size: "100 MB", v: [280.9, 233.7, 251.3, 236.1, 219.8] },
+        { size: "500 MB", v: [309.5, 188.1, 147.2, 234.8, 228.3] },
+        { size: "1 GB",   v: [228.3, 160.7, 157.0, 165.3, 196.3] },
+        { size: "2 GB",   v: [216.2, 141.2, 120.2, 147.5, 157.7] },
+        { size: "5 GB",   v: [126.3, 124.1, 150.2, 210.2, 217.1] }
+      ]
+    }
+  };
+  var SCALE_MIN = 100, SCALE_MAX = 650;
+  var MEM_MAX = 2100;
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  /* ---------------- memory chart ---------------- */
+  function renderMemory() {
+    var host = document.getElementById("memchart");
+    if (!host) return;
+    var axis = host.querySelector(".axis");
+    MEM.forEach(function (d) {
+      var row = el("div", "row");
+      row.appendChild(el("div", "lbl", d.size));
+      var bars = el("div", "bars");
+
+      [["stream", d.stream, "s"], ["base", d.base, "b"]].forEach(function (spec) {
+        var kind = spec[0], val = spec[1], tone = spec[2];
+        var line = el("div", "barline");
+        var track = el("div", "track");
+        var bar = el("div", "bar " + (val === null ? "skip" : kind));
+        var pct = val === null ? 21 : Math.max(1.6, (val / MEM_MAX) * 100);
+        bar.style.width = pct.toFixed(2) + "%";
+        bar.setAttribute("role", "img");
+        bar.setAttribute("aria-label",
+          (kind === "stream" ? "chunked " : "whole-file ") +
+          (val === null ? "skipped by RAM guard" : val + " MiB peak RSS") +
+          " at " + d.size);
+        track.appendChild(bar);
+        line.appendChild(track);
+        var label = val === null ? "RAM guard" : val.toFixed(1) + " MiB";
+        line.appendChild(el("span", "num " + (tone === "s" ? "s" : "b"), label));
+        bars.appendChild(line);
+      });
+
+      row.appendChild(bars);
+      host.appendChild(row);
+    });
+
+    var legend = el("div", "legend");
+    [
+      ["#22d3ee", "chunked streaming"],
+      ["#b04a5c", "whole-file baseline (SSTB)"],
+      ["#1b2530", "not attempted — 2× input would exceed 7.73 GiB"]
+    ].forEach(function (item) {
+      var s = el("span");
+      var i = el("i");
+      i.style.background = item[0];
+      if (item[0] === "#1b2530") i.style.border = "1px dashed #2a3b49";
+      s.appendChild(i);
+      s.appendChild(document.createTextNode(item[1]));
+      legend.appendChild(s);
+    });
+    host.appendChild(legend);
+    if (axis) axis.style.display = "";
+  }
+
+  /* ---------------- heatmap ---------------- */
+  function tone(v) {
+    var t = (v - SCALE_MIN) / (SCALE_MAX - SCALE_MIN);
+    t = Math.max(0, Math.min(1, t));
+    /* dark teal → bright cyan; keep text legible at both ends */
+    var light = 10 + t * 36;
+    var sat = 62 + t * 26;
+    return "hsl(192 " + sat.toFixed(0) + "% " + light.toFixed(0) + "%)";
+  }
+
+  function renderHeat(op) {
+    var table = document.getElementById("heattable");
+    if (!table) return;
+    var cfg = DATA[op];
+    while (table.firstChild) table.removeChild(table.firstChild);
+
+    var thead = el("thead");
+    var hr = el("tr");
+    hr.appendChild(el("th", null, "Input"));
+    CHUNKS.forEach(function (c) { hr.appendChild(el("th", "num", c)); });
+    hr.appendChild(el("th", "num", "Whole-file"));
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    var tbody = el("tbody");
+    cfg.rows.forEach(function (row, idx) {
+      var tr = el("tr");
+      tr.appendChild(el("td", null, row.size));
+      var best = Math.max.apply(null, row.v);
+
+      row.v.forEach(function (v, i) {
+        var td = el("td", "num");
+        td.textContent = v.toFixed(1);
+        td.style.background = tone(v);
+        td.style.color = v > 330 ? "#04121a" : "#cfeeff";
+        if (v === best) td.classList.add("best");
+        td.title = row.size + " · " + CHUNKS[i] + " · " + op + " " + v.toFixed(1) + " MiB/s";
+        tr.appendChild(td);
+      });
+
+      var b = cfg.baseline[idx];
+      var btd = el("td", "num");
+      if (b === null) {
+        btd.classList.add("skipcell");
+        btd.textContent = "—";
+        btd.title = "Recorded as oom-skip: whole-file needs ~2× input in RAM";
+      } else {
+        btd.textContent = b.toFixed(1);
+        btd.title = row.size + " · whole-file baseline " + b.toFixed(1) + " MiB/s";
+      }
+      tr.appendChild(btd);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+  }
+
+  var tabs = [
+    ["tab-encrypt", "encrypt"],
+    ["tab-decrypt", "decrypt"]
+  ];
+  tabs.forEach(function (pair) {
+    var btn = document.getElementById(pair[0]);
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      tabs.forEach(function (p) {
+        var b = document.getElementById(p[0]);
+        if (b) b.setAttribute("aria-selected", b === btn ? "true" : "false");
+      });
+      renderHeat(pair[1]);
+    });
+  });
+
+  /* ---------------- copy buttons ---------------- */
+  Array.prototype.forEach.call(document.querySelectorAll(".copy"), function (btn) {
+    btn.addEventListener("click", function () {
+      var text = btn.getAttribute("data-copy") || "";
+      var done = function () {
+        btn.classList.add("done");
+        btn.textContent = "copied";
+        setTimeout(function () {
+          btn.classList.remove("done");
+          btn.textContent = "copy";
+        }, 1400);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, done);
+      } else {
+        var ta = document.createElement("textarea");
+        ta.value = text;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand("copy"); } catch (e) { /* ignore */ }
+        document.body.removeChild(ta);
+        done();
+      }
+    });
+  });
+
+  /* ---------------- scroll progress + nav highlight ---------------- */
+  var bar = document.getElementById("scrollbar");
+  var links = Array.prototype.slice.call(document.querySelectorAll(".rail a"));
+  var sections = links.map(function (a) {
+    return document.querySelector(a.getAttribute("href"));
+  }).filter(Boolean);
+
+  function onScroll() {
+    var h = document.documentElement;
+    var max = h.scrollHeight - h.clientHeight;
+    var pct = max > 0 ? (h.scrollTop / max) * 100 : 0;
+    if (bar) bar.style.width = pct.toFixed(2) + "%";
+
+    var y = h.scrollTop + 140;
+    var activeIdx = 0;
+    sections.forEach(function (s, i) {
+      if (s.offsetTop <= y) activeIdx = i;
+    });
+    links.forEach(function (a, i) {
+      if (i === activeIdx) a.classList.add("active");
+      else a.classList.remove("active");
+    });
+  }
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+
+  /* ---------------- reveal ---------------- */
+  renderMemory();
+  renderHeat("encrypt");
+
+  var reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var targets = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
+  if (reduced || !("IntersectionObserver" in window)) {
+    targets.forEach(function (t) { t.classList.add("in"); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("in");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: "0px 0px -8% 0px", threshold: 0.08 });
+    targets.forEach(function (t) { io.observe(t); });
+  }
+})();
+</script>
+</body>
+</html>

@@ -38,7 +38,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from securestream.core.errors import (
-    Cancelled,
     FormatError,
     NetworkError,
     ProtocolError,
@@ -228,7 +227,7 @@ def send_file(
 
     except SecureStreamError:
         raise
-    except (socket.timeout, ConnectionError, OSError) as err:
+    except (TimeoutError, ConnectionError, OSError) as err:
         raise NetworkError(f"network error during {phase} with {peer_str}: {err}") from err
     finally:
         close_quietly(sock)

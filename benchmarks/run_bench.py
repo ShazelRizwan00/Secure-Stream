@@ -33,7 +33,7 @@ import shutil
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 # Ensure repository root is on sys.path so worker subprocesses can import securestream
@@ -115,6 +115,22 @@ def format_size(num_bytes: int) -> str:
     if num_bytes >= 1024:
         return f"{num_bytes / 1024:.1f}KB"
     return f"{num_bytes}B"
+
+
+def _disk_shortfall_reason(available_disk: int, required_disk: int) -> str:
+    """Human-readable reason recorded for a cell skipped for lack of free disk."""
+    return (
+        f"Free disk ({available_disk // (1024**2)} MiB) < "
+        f"required ({required_disk // (1024**2)} MiB)"
+    )
+
+
+def _baseline_limit_reason(size: int, skip_baseline_above: int) -> str:
+    """Human-readable reason recorded for a cell skipped by the baseline size cap."""
+    return (
+        f"File size {format_size(size)} exceeds baseline limit "
+        f"{format_size(skip_baseline_above)}"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -311,6 +327,7 @@ def run_worker() -> None:
 def collect_machine_info(work_dir: Path, out_dir: Path) -> dict:
     """Probe hardware, operating system, and crypto library versions."""
     import platform
+
     import cryptography
     import psutil
     from cryptography.hazmat.backends.openssl.backend import backend
@@ -333,7 +350,7 @@ def collect_machine_info(work_dir: Path, out_dir: Path) -> dict:
     total_ram = psutil.virtual_memory().total
 
     info = {
-        "start_time": datetime.now(timezone.utc).isoformat(),
+        "start_time": datetime.now(UTC).isoformat(),
         "cpu_model": cpu_model,
         "physical_cores": psutil.cpu_count(logical=False),
         "logical_cores": psutil.cpu_count(logical=True),
@@ -364,6 +381,7 @@ def collect_machine_info(work_dir: Path, out_dir: Path) -> dict:
 def render_summary_tables(rows: list[dict]) -> None:
     """Print Rich summary tables comparing chunked vs baseline and memory scaling."""
     import statistics
+
     from rich.console import Console
     from rich.table import Table
 
@@ -392,10 +410,14 @@ def render_summary_tables(rows: list[dict]) -> None:
     t1.add_column("Base Ovhd (B)", justify="right")
 
     for sz in all_sizes:
-        c_enc = [float(r["throughput_mib_s"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and r["op"] == "encrypt-chunked"]
-        b_enc = [float(r["throughput_mib_s"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and r["op"] == "encrypt-baseline"]
-        c_dec = [float(r["throughput_mib_s"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and r["op"] == "decrypt-chunked"]
-        b_dec = [float(r["throughput_mib_s"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and r["op"] == "decrypt-baseline"]
+        c_enc = [float(r["throughput_mib_s"]) for r in bench_rows
+                 if int(r["file_size_bytes"]) == sz and r["op"] == "encrypt-chunked"]
+        b_enc = [float(r["throughput_mib_s"]) for r in bench_rows
+                 if int(r["file_size_bytes"]) == sz and r["op"] == "encrypt-baseline"]
+        c_dec = [float(r["throughput_mib_s"]) for r in bench_rows
+                 if int(r["file_size_bytes"]) == sz and r["op"] == "decrypt-chunked"]
+        b_dec = [float(r["throughput_mib_s"]) for r in bench_rows
+                 if int(r["file_size_bytes"]) == sz and r["op"] == "decrypt-baseline"]
         c_rss = [float(r["peak_rss_mib"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and "chunked" in r["op"]]
         b_rss = [float(r["peak_rss_mib"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and "baseline" in r["op"]]
         c_ovh = [int(r["overhead_bytes"]) for r in bench_rows if int(r["file_size_bytes"]) == sz and "chunked" in r["op"]]
@@ -509,6 +531,7 @@ def render_summary_tables(rows: list[dict]) -> None:
 def generate_plots(rows: list[dict], out_dir: Path) -> None:
     """Render and save the three specified Matplotlib benchmark PNGs."""
     import statistics
+
     import matplotlib
 
     matplotlib.use("Agg")
@@ -604,7 +627,6 @@ def generate_plots(rows: list[dict], out_dir: Path) -> None:
 
     # 3. overhead_vs_chunk.png (ciphertext overhead bytes vs chunk size)
     fig, ax = plt.subplots(figsize=(8, 5))
-    chunk_sizes = sorted({int(r["chunk_size_bytes"]) for r in bench_rows if int(r["chunk_size_bytes"]) > 0})
     for sz in sizes:
         sz_str = format_size(sz)
         ovh_pts = {}
@@ -654,7 +676,7 @@ def read_existing_csv(csv_path: Path) -> tuple[set[tuple[str, int, int, int, str
     if not csv_path.exists():
         return seen, records
 
-    with open(csv_path, "r", newline="", encoding="utf-8") as f:
+    with open(csv_path, newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         for r in reader:
             records.append(r)
@@ -840,7 +862,7 @@ def main() -> None:
                     key = (op, size, 0, trial_idx, phase)
                     if key not in seen_keys:
                         skip_row = {
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "timestamp": datetime.now(UTC).isoformat(),
                             "op": op,
                             "phase": phase,
                             "file_size_bytes": size,
@@ -859,7 +881,7 @@ def main() -> None:
                             "container_size_bytes": "",
                             "overhead_bytes": "",
                             "integrity_ok": "True",
-                            "error": f"Free disk ({available_disk // (1024**2)} MiB) < required ({required_disk // (1024**2)} MiB)",
+                            "error": _disk_shortfall_reason(available_disk, required_disk),
                         }
                         append_csv_row(results_csv, skip_row)
                         all_rows.append(skip_row)
@@ -872,7 +894,7 @@ def main() -> None:
                         key = (op, size, chunk, trial_idx, phase)
                         if key not in seen_keys:
                             skip_row = {
-                                "timestamp": datetime.now(timezone.utc).isoformat(),
+                                "timestamp": datetime.now(UTC).isoformat(),
                                 "op": op,
                                 "phase": phase,
                                 "file_size_bytes": size,
@@ -891,7 +913,7 @@ def main() -> None:
                                 "container_size_bytes": "",
                                 "overhead_bytes": "",
                                 "integrity_ok": "True",
-                                "error": f"Free disk ({available_disk // (1024**2)} MiB) < required ({required_disk // (1024**2)} MiB)",
+                                "error": _disk_shortfall_reason(available_disk, required_disk),
                             }
                             append_csv_row(results_csv, skip_row)
                             all_rows.append(skip_row)
@@ -912,7 +934,7 @@ def main() -> None:
                     key = (op, size, 0, trial_idx, phase)
                     if key not in seen_keys:
                         skip_row = {
-                            "timestamp": datetime.now(timezone.utc).isoformat(),
+                            "timestamp": datetime.now(UTC).isoformat(),
                             "op": op,
                             "phase": phase,
                             "file_size_bytes": size,
@@ -931,7 +953,7 @@ def main() -> None:
                             "container_size_bytes": "",
                             "overhead_bytes": "",
                             "integrity_ok": "True",
-                            "error": f"File size {format_size(size)} exceeds baseline limit {format_size(skip_baseline_above)}",
+                            "error": _baseline_limit_reason(size, skip_baseline_above),
                         }
                         append_csv_row(results_csv, skip_row)
                         all_rows.append(skip_row)
@@ -951,7 +973,7 @@ def main() -> None:
                     )
                     st = enc_res.get("status", "failed")
                     row = {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "op": "encrypt-baseline",
                         "phase": phase,
                         "file_size_bytes": size,
@@ -994,7 +1016,7 @@ def main() -> None:
                         dec_res["error"] = "Digest mismatch after decrypt-baseline"
 
                     row = {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "op": "decrypt-baseline",
                         "phase": phase,
                         "file_size_bytes": size,
@@ -1048,7 +1070,7 @@ def main() -> None:
                     )
                     st = enc_res.get("status", "failed")
                     row = {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "op": "encrypt-chunked",
                         "phase": phase,
                         "file_size_bytes": size,
@@ -1091,7 +1113,7 @@ def main() -> None:
                         dec_res["error"] = "Digest mismatch after decrypt-chunked"
 
                     row = {
-                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "timestamp": datetime.now(UTC).isoformat(),
                         "op": "decrypt-chunked",
                         "phase": phase,
                         "file_size_bytes": size,

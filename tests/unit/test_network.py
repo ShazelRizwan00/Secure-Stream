@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import os
 import socket
@@ -15,23 +14,19 @@ import pytest
 
 from securestream.core.errors import (
     FormatError,
-    NetworkError,
     ProtocolError,
     Rejected,
     UsageError,
 )
 from securestream.crypto.container import DEFAULT_CHUNK_SIZE, Header, KdfParams
 from securestream.network.protocol import (
-    MAX_CONTROL_BYTES,
     PROTOCOL_VERSION,
-    Timeouts,
-    close_quietly,
     expect_type,
     recv_exact,
     recv_message,
     send_message,
 )
-from securestream.network.receiver import Offer, receive_once
+from securestream.network.receiver import receive_once
 from securestream.network.sender import send_file
 
 

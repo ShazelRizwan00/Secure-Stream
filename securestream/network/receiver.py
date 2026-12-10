@@ -151,7 +151,7 @@ def receive_once(
                 try:
                     conn, addr = server_sock.accept()
                     break
-                except (socket.timeout, TimeoutError):
+                except TimeoutError:
                     continue
         else:
             conn, addr = server_sock.accept()
@@ -282,7 +282,7 @@ def receive_once(
                     block_to_read = min(_RECV_BLOCK_SIZE, size - received)
                     try:
                         chunk = conn.recv(block_to_read)
-                    except (socket.timeout, ConnectionError, OSError) as err:
+                    except (TimeoutError, ConnectionError, OSError) as err:
                         raise NetworkError(f"network error during receive from {peer_str}: {err}") from err
 
                     if not chunk:
@@ -317,7 +317,7 @@ def receive_once(
 
         except (SecureStreamError, Cancelled):
             raise
-        except (socket.timeout, ConnectionError, OSError) as err:
+        except (TimeoutError, ConnectionError, OSError) as err:
             raise NetworkError(f"network error during receive from {peer_str}: {err}") from err
 
         # 5. Send RESULT
@@ -336,7 +336,7 @@ def receive_once(
 
     except SecureStreamError:
         raise
-    except (socket.timeout, ConnectionError, OSError) as err:
+    except (TimeoutError, ConnectionError, OSError) as err:
         raise NetworkError(f"network error during {phase} with {peer_str}: {err}") from err
     finally:
         close_quietly(conn)

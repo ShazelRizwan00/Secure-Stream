@@ -22,14 +22,13 @@ import pytest
 
 try:
     from tests.conftest import (
-        PASSWORD,
         connect_with_deadline,
         free_port,
         make_container,
         write_random,
     )
 except ImportError:  # pragma: no cover - depends on import mode
-    from conftest import PASSWORD, connect_with_deadline, free_port, make_container, write_random
+    from conftest import connect_with_deadline, free_port, make_container, write_random
 
 from securestream.core.errors import (
     FormatError,
@@ -42,7 +41,6 @@ from securestream.crypto.container import HEADER_LEN
 from securestream.network.protocol import PROTOCOL_VERSION, Timeouts
 from securestream.network.receiver import receive_once
 from securestream.network.sender import send_file
-
 
 # --------------------------------------------------------------------------- helpers
 
@@ -283,4 +281,76 @@ def test_declined_approval_propagates_rejected_and_writes_nothing(tmp_path: Path
 
     _join_receiver(thread, holder, done)
     assert isinstance(holder.get("error"), Rejected)
+    _assert_empty_dest(dest)
+
+
+# ------------------------------------------------- post-stream integrity checks
+#
+# These two checks run *after* the user has approved the transfer, so they are the last
+# line of defence on the receiver. Neither was previously exercised by any test.
+
+
+def test_complete_stream_with_wrong_sha256_rejected(tmp_path: Path) -> None:
+    """A full, well-framed stream whose bytes do not match the offered digest is refused."""
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    container = make_container(tmp_path / "c.secure", 8192, chunk_size=4096)
+    data = container.read_bytes()
+    offer = _offer_for(container)
+    offer["sha256"] = "0" * 64  # structurally valid, deliberately not the real digest
+
+    port = free_port()
+    thread, holder, done = _run_receiver(port, dest, lambda offer: True)
+    sock = connect_with_deadline(port)
+    sock.settimeout(15.0)
+    _hello(sock)
+    sock.sendall(_frame(offer))
+    assert _read_frame(sock)["type"] == "ACCEPT"
+    sock.sendall(data)
+    reply = _read_frame(sock)
+    sock.close()
+
+    assert reply["type"] == "RESULT"
+    assert reply["ok"] is False
+    assert "SHA-256" in reply["reason"]
+    _join_receiver(thread, holder, done)
+    assert isinstance(holder.get("error"), FormatError)
+    _assert_empty_dest(dest)
+
+
+def test_streamed_header_disagreeing_with_offer_rejected(tmp_path: Path) -> None:
+    """A stream whose digest matches the offer but whose header does not is refused.
+
+    The offered digest describes container B, while the offered header comes from the
+    equally sized container A, so only the captured-header comparison can catch it.
+    """
+    dest = tmp_path / "dest"
+    dest.mkdir()
+    container_a = make_container(tmp_path / "a.secure", 8192, chunk_size=4096)
+    container_b = make_container(tmp_path / "b.secure", 8192, chunk_size=4096)
+    data_b = container_b.read_bytes()
+    assert len(data_b) == container_a.stat().st_size, "containers must match in size"
+    assert data_b[:HEADER_LEN] != container_a.read_bytes()[:HEADER_LEN]
+
+    offer = _offer_for(container_b)
+    offer["header_b64"] = base64.b64encode(container_a.read_bytes()[:HEADER_LEN]).decode()
+
+    port = free_port()
+    thread, holder, done = _run_receiver(port, dest, lambda offer: True)
+    sock = connect_with_deadline(port)
+    sock.settimeout(15.0)
+    _hello(sock)
+    sock.sendall(_frame(offer))
+    assert _read_frame(sock)["type"] == "ACCEPT"
+    sock.sendall(data_b)
+    reply = _read_frame(sock)
+    sock.close()
+
+    assert reply["type"] == "RESULT"
+    assert reply["ok"] is False
+    assert "header" in reply["reason"]
+    _join_receiver(thread, holder, done)
+    error = holder.get("error")
+    assert isinstance(error, FormatError)
+    assert "header" in str(error)
     _assert_empty_dest(dest)

@@ -29,11 +29,9 @@ from rich.progress import TaskID
 
 from securestream import __version__
 from securestream.core import (
-    NetworkError,
     Phase,
     ProgressEvent,
     ProgressSink,
-    ProtocolError,
     Rejected,
     SecureStreamError,
     UsageError,
@@ -161,6 +159,12 @@ def read_password(*, password_stdin: bool, confirm: bool) -> bytearray:
     return bytearray(p1.encode("utf-8"))
 
 
+#: Sample the (relatively expensive) peak-RSS counter every N progress events.
+#: ``peak_rss()`` measured 21.7 us per call and allocates a ``psutil`` object each time on
+#: Windows; per-event sampling cost ~0.11 s of pure measurement on a 5120-chunk file.
+_PEAK_SAMPLE_EVERY = 32
+
+
 @contextmanager
 def progress_reporter(
     console: Console, *, is_tty: bool, mode: UIMode | None = None
@@ -198,13 +202,13 @@ def progress_reporter(
         kdf_task: TaskID | None = None
         main_task: TaskID | None = None
         chunks = 0
+        peak_text = format_size(peak_rss())
 
         def tty_sink(event: ProgressEvent) -> None:
-            nonlocal kdf_task, main_task, chunks
+            nonlocal kdf_task, main_task, chunks, peak_text
             if event.phase == Phase.KDF and kdf_task is None:
-                kdf_task = progress.add_task(
-                    "deriving key", total=None, chunks=0, peak=format_size(peak_rss())
-                )
+                peak_text = format_size(peak_rss())
+                kdf_task = progress.add_task("deriving key", total=None, chunks=0, peak=peak_text)
                 return
             if event.phase not in labels:
                 return
@@ -212,7 +216,9 @@ def progress_reporter(
                 progress.remove_task(kdf_task)
                 kdf_task = None
             chunks += 1
-            fields = {"chunks": chunks, "peak": format_size(peak_rss())}
+            if chunks % _PEAK_SAMPLE_EVERY == 1:
+                peak_text = format_size(peak_rss())
+            fields = {"chunks": chunks, "peak": peak_text}
             if main_task is None:
                 main_task = progress.add_task(
                     labels[event.phase], total=event.total or 0, completed=event.done, **fields
@@ -369,7 +375,13 @@ def print_error_panel(err: BaseException, console: Console, mode: UIMode | None 
 
 
 def run_encrypt(
-    source: Path, destination: Path, chunk_size: int, password_stdin: bool, overwrite: bool, console: Console
+    source: Path,
+    destination: Path,
+    chunk_size: int,
+    password_stdin: bool,
+    overwrite: bool,
+    console: Console,
+    durable: bool = True,
 ) -> EncryptResult:
     """Execute file encryption, managing password buffers and UI progress."""
     pw: bytearray | None = None
@@ -377,7 +389,13 @@ def run_encrypt(
         pw = read_password(password_stdin=password_stdin, confirm=True)
         with progress_reporter(console, is_tty=is_tty(sys.stdout) and is_tty(sys.stdin)) as sink:
             r = encrypt_file(
-                source, destination, password=bytes(pw), chunk_size=chunk_size, overwrite=overwrite, progress=sink
+                source,
+                destination,
+                password=bytes(pw),
+                chunk_size=chunk_size,
+                overwrite=overwrite,
+                progress=sink,
+                durable=durable,
             )
         print_encrypt_panel(r, console)
         return r
@@ -387,14 +405,26 @@ def run_encrypt(
 
 
 def run_decrypt(
-    source: Path, destination: Path, password_stdin: bool, overwrite: bool, console: Console
+    source: Path,
+    destination: Path,
+    password_stdin: bool,
+    overwrite: bool,
+    console: Console,
+    durable: bool = True,
 ) -> DecryptResult:
     """Execute file decryption, managing password buffers and UI progress."""
     pw: bytearray | None = None
     try:
         pw = read_password(password_stdin=password_stdin, confirm=False)
         with progress_reporter(console, is_tty=is_tty(sys.stdout) and is_tty(sys.stdin)) as sink:
-            r = decrypt_file(source, destination, password=bytes(pw), overwrite=overwrite, progress=sink)
+            r = decrypt_file(
+                source,
+                destination,
+                password=bytes(pw),
+                overwrite=overwrite,
+                progress=sink,
+                durable=durable,
+            )
         print_decrypt_panel(r, console)
         return r
     finally:
@@ -566,6 +596,14 @@ def build_parser() -> argparse.ArgumentParser:
     for p in (enc, dec):
         p.add_argument("--password-stdin", action="store_true", help="Read password from standard input")
         p.add_argument("--overwrite", action="store_true", help="Overwrite destination file if it exists")
+        p.add_argument(
+            "--no-fsync",
+            action="store_true",
+            help=(
+                "Skip the final fsync (faster, but a power loss can leave the output file "
+                "stale or zeroed; the atomic rename still holds so a partial file is never visible)"
+            ),
+        )
 
     snd = sub.add_parser("send", help="Send a secure container file over the network")
     snd.add_argument("file", metavar="FILE", help="Secure container file (.secure)")
@@ -609,12 +647,27 @@ def main(argv: list[str] | None = None) -> int:
         if args.subcommand == "encrypt":
             src, dst = Path(args.file), Path(args.output) if args.output else Path(f"{args.file}.secure")
             cs = parse_chunk_size(args.chunk_size) if args.chunk_size else DEFAULT_CHUNK_SIZE
-            run_encrypt(src, dst, cs, args.password_stdin, args.overwrite, console)
+            run_encrypt(
+                src,
+                dst,
+                cs,
+                args.password_stdin,
+                args.overwrite,
+                console,
+                durable=not args.no_fsync,
+            )
             return 0
 
         if args.subcommand == "decrypt":
             src, dst = Path(args.container), Path(args.output) if args.output else default_decrypt_path(args.container)
-            run_decrypt(src, dst, args.password_stdin, args.overwrite, console)
+            run_decrypt(
+                src,
+                dst,
+                args.password_stdin,
+                args.overwrite,
+                console,
+                durable=not args.no_fsync,
+            )
             return 0
 
         if args.subcommand == "send":

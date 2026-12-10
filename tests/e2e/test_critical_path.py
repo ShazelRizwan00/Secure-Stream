@@ -8,8 +8,6 @@ defence, destination-collision refusal, and the CLI success path.
 from __future__ import annotations
 
 import hashlib
-import socket
-import struct
 import threading
 import time
 from pathlib import Path
@@ -19,15 +17,21 @@ import pytest
 try:
     from tests.conftest import (
         PASSWORD,
-        connect_with_deadline,
         free_port,
         make_container,
         write_random,
     )
 except ImportError:  # pragma: no cover - depends on import mode
-    from conftest import PASSWORD, connect_with_deadline, free_port, make_container, write_random
+    from conftest import PASSWORD, free_port, make_container, write_random
 
-from securestream.core.errors import AuthError, FormatError, NetworkError, Rejected, UsageError
+from securestream.core.errors import (
+    AuthError,
+    FormatError,
+    NetworkError,
+    ProtocolError,
+    Rejected,
+    UsageError,
+)
 from securestream.crypto.container import (
     HEADER_LEN,
     Header,
@@ -36,7 +40,7 @@ from securestream.crypto.container import (
 )
 from securestream.crypto.decrypt import decrypt_file
 from securestream.crypto.encrypt import encrypt_file
-from securestream.network.protocol import PROTOCOL_VERSION, Timeouts
+from securestream.network.protocol import Timeouts
 from securestream.network.receiver import receive_once
 from securestream.network.sender import send_file
 

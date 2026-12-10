@@ -28,7 +28,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from securestream.core import (
     NULL_SINK,
@@ -46,6 +46,7 @@ from securestream.crypto.container import (
     WRAPPED_DEK_LEN,
     Header,
     KdfParams,
+    chunk_aad,
 )
 from securestream.crypto.key_manager import (
     derive_kek,
@@ -62,8 +63,6 @@ __all__ = [
     "StreamEncryptor",
     "encrypt_file",
 ]
-
-_READ_BUFFER = 1024 * 1024  # 1 MiB buffered reader
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,17 +83,28 @@ class StreamEncryptor:
 
     Enforces strict ascending chunk sequence starting at 0 and prohibits sealing
     any chunks after a ``final=True`` chunk.
+
+    The AEAD object and the serialized header are built once per stream instead of
+    once per chunk: ``AESGCM`` takes the nonce, plaintext and associated data in one
+    call and returns ``ciphertext || tag`` as a single buffer, and re-packing the
+    118-byte header for every AAD would be pure overhead.
+
+    Key hygiene note: the streamer deliberately does **not** keep a reference to the caller's
+    DEK buffer; ``AESGCM`` holds the only copy it needs, inside an OpenSSL context that
+    Python cannot zero. That is one long-lived copy per stream instead of one per chunk,
+    and :func:`securestream.crypto.key_manager.zero` still wipes the caller's ``bytearray``.
     """
 
-    __slots__ = ("_dek", "_header", "_next_index", "_sealed_final")
+    __slots__ = ("_aead", "_header", "_header_bytes", "_next_index", "_sealed_final")
 
     def __init__(self, dek: bytearray | bytes, header: Header) -> None:
-        self._dek = dek
         self._header = header
+        self._aead = AESGCM(bytes(dek))
+        self._header_bytes = header.serialize()
         self._next_index = 0
         self._sealed_final = False
 
-    def seal(self, chunk: bytes, index: int, final: bool) -> bytes:
+    def seal(self, chunk: bytes | bytearray | memoryview, index: int, final: bool) -> bytes:
         """Encrypt and authenticate a plaintext chunk.
 
         Parameters:
@@ -126,13 +136,9 @@ class StreamEncryptor:
             self._sealed_final = True
 
         nonce = self._header.nonce_prefix + index.to_bytes(4, "big")
-        aad = self._header.chunk_aad(index, final)
+        aad = chunk_aad(self._header_bytes, index, final)
 
-        cipher = Cipher(algorithms.AES(bytes(self._dek)), modes.GCM(nonce))
-        encryptor = cipher.encryptor()
-        encryptor.authenticate_additional_data(aad)
-        ciphertext = encryptor.update(chunk) + encryptor.finalize()
-        return ciphertext + encryptor.tag
+        return self._aead.encrypt(nonce, chunk, aad)
 
 
 def encrypt_file(
@@ -145,6 +151,7 @@ def encrypt_file(
     progress: ProgressSink = NULL_SINK,
     cancel: CancelToken | None = None,
     overwrite: bool = False,
+    durable: bool = True,
 ) -> EncryptResult:
     """Encrypt a file into a chunked authenticated SecureStream container.
 
@@ -159,6 +166,10 @@ def encrypt_file(
     8. Report progress and enforce cancellation at chunk boundaries.
     9. Securely zero key buffers in a finally block.
 
+    Chunks are read into one reused ``bytearray`` with ``readinto`` against an
+    unbuffered handle, so the loop performs neither a per-chunk allocation nor the
+    extra copy a buffered reader would make.
+
     Parameters:
         source: Path to plaintext file to encrypt.
         destination: Path to write the output container.
@@ -168,6 +179,8 @@ def encrypt_file(
         progress: Progress callback receiving ProgressEvents.
         cancel: Optional cancellation token checked per chunk.
         overwrite: Whether to overwrite an existing destination file.
+        durable: ``fsync`` the container before the atomic rename. Default ``True``;
+            setting it false keeps the rename atomic but gives up power-loss durability.
 
     Returns:
         :class:`EncryptResult` with operation statistics.
@@ -231,29 +244,36 @@ def encrypt_file(
             wrapped_dek=wrapped_dek,
         )
 
-        with open(src_path, "rb", buffering=_READ_BUFFER) as src_file:
-            with atomic_output(dest_path, overwrite=overwrite) as dest_file:
+        with open(src_path, "rb", buffering=0) as src_file:
+            with atomic_output(dest_path, overwrite=overwrite, durable=durable) as dest_file:
                 dest_file.write(header.serialize())
                 encryptor = StreamEncryptor(dek, header)
                 done_bytes = 0
+                buf = bytearray(chunk_size)
+                view = memoryview(buf)
 
                 for index in range(header.chunk_count):
                     if cancel is not None:
                         cancel.raise_if_cancelled()
 
                     expected_len = header.chunk_plaintext_len(index)
-                    chunk = src_file.read(expected_len)
-                    if len(chunk) != expected_len:
-                        raise FormatError(
-                            f"file changed during encryption: expected {expected_len} bytes "
-                            f"for chunk {index}, got {len(chunk)} bytes",
-                            field="source_size",
-                        )
+                    # readinto may legally return fewer bytes than requested, so the
+                    # fill is a loop; a single call would silently truncate the chunk.
+                    got = 0
+                    while got < expected_len:
+                        count = src_file.readinto(view[got:expected_len])
+                        if not count:
+                            raise FormatError(
+                                f"file changed during encryption: expected {expected_len} bytes "
+                                f"for chunk {index}, got {got} bytes",
+                                field="source_size",
+                            )
+                        got += count
 
                     final = index == header.chunk_count - 1
-                    record = encryptor.seal(chunk, index, final)
+                    record = encryptor.seal(view[:expected_len], index, final)
                     dest_file.write(record)
-                    done_bytes += len(chunk)
+                    done_bytes += expected_len
                     report(progress, ProgressEvent(Phase.ENCRYPT, done_bytes, source_size))
 
                 if src_file.read(1) != b"":

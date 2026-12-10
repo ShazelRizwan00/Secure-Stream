@@ -9,8 +9,8 @@ inside its own temporary directory and asserts three things:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 import pytest
 
@@ -149,3 +149,36 @@ def test_wrong_password_rejected_cleanly(tmp_path: Path) -> None:
     with pytest.raises(AuthError):
         decrypt_file(container, dest, b"not-the-password")
     _assert_clean(work, dest)
+
+
+#: Written to the destination before a failing ``overwrite=True`` run and checked after.
+SENTINEL = b"existing plaintext must survive a failed overwrite\n"
+
+
+@pytest.mark.parametrize(
+    ("name", "mutate"),
+    [("tampered_container", _flip_tag_byte(0)), ("wrong_password", _identity)],
+    ids=["tampered_container", "wrong_password"],
+)
+def test_failed_overwrite_preserves_existing_destination(
+    tmp_path: Path, name: str, mutate: Callable[[bytes], bytes]
+) -> None:
+    """A failing run with ``overwrite=True`` must leave the existing destination untouched.
+
+    The atomicity guarantee in ``atomic_output`` is what stops a tag failure from
+    exposing unauthenticated plaintext over a file the user already had; until this
+    test, no case ever passed ``overwrite=True`` and so nothing pinned it.
+    """
+    work = _workdir(tmp_path, f"overwrite_{name}")
+    container = make_container(work / "c.secure", PLAINTEXT_SIZE, chunk_size=CHUNK_SIZE)
+    container.write_bytes(mutate(container.read_bytes()))
+
+    dest = work / "out.bin"
+    dest.write_bytes(SENTINEL)
+    password = PASSWORD if name == "tampered_container" else b"not-the-password"
+
+    with pytest.raises(AuthError):
+        decrypt_file(container, dest, password, overwrite=True)
+
+    assert dest.read_bytes() == SENTINEL, "a failed run must never touch an existing destination"
+    assert list(work.rglob("*.part")) == [], "no .part temporary may survive a failure"

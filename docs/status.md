@@ -9,25 +9,31 @@ tooling, not estimated.
 |---|---|
 | Container format v1 | 118-byte authenticated header, indexed records, exact size preflight — `securestream/crypto/container.py` |
 | Key hierarchy | Argon2id KEK (pinned 64 MiB / t=3 / p=4) wrapping a per-file random DEK — `crypto/key_manager.py` |
-| Streaming crypto | Chunked AES-256-GCM, nonce `prefix‖index`, AAD `header‖index‖final`, plaintext released only after the final tag — `crypto/{encrypt,decrypt}.py` |
+| Streaming crypto | Chunked AES-256-GCM, nonce `prefix‖index`, AAD `header‖index‖final`, plaintext released only after the final tag — `crypto/{encrypt,decrypt}.py`. Hot path uses one `AESGCM` call per chunk, a reused `readinto` buffer and a cached header AAD; `fsync` is a `durable=` parameter (`--no-fsync`) |
 | Baseline | Whole-file AES-256-GCM reference container (`SSTB`), RAM-guarded — `crypto/baseline.py` |
 | Terminal UI | argparse surface, dynamic action registry, retro Rich panels, non-TTY fallback, exit-code mapping — `terminal/interface.py` |
 | Entry points | `securestream` console script from the editable install plus `py -m securestream`; `--plain`/`NO_COLOR`/non-TTY paths stay ANSI-free |
 | Interface design | `terminal/theme.py`: wordmark banner, framed menu with accelerators, double-border semantic panels, progress with chunk counter and live peak RSS, TTY-only splash |
 | Network | Framed TCP, offer validation (magic, size, geometry), human approval, atomic finalise — `network/{protocol,sender,receiver}.py` |
-| Benchmarking | Isolated-subprocess campaign harness, CSV, tables, 3 plots — `benchmarks/run_bench.py` |
-| Tests | 149 tests across unit/integration/security/e2e, 10-test critical gate |
-| Documentation | README + 9 documents (`docs/`) |
+| Benchmarking | Isolated-subprocess campaign harness, CSV, tables, 3 plots — `benchmarks/run_bench.py`; before/after hot-path A/B with a legacy replay and paired ratios — `benchmarks/improvements_ab.py` |
+| Hot-path optimisation | Measured **1.66x** encrypt and **1.84x** decrypt on the data path (paired, drift-cancelling), 1.4–1.6x end to end; container bytes unchanged — `docs/improvements-report.md` |
+| Tests | 168 tests across unit/integration/security/e2e, 10-test critical gate |
+| Quality gates | `LICENSE` (MIT), `securestream/py.typed`, `[tool.ruff]`/`[tool.pyright]`/`[tool.coverage]` config, and `.github/workflows/ci.yml`: full suite + critical gate on Linux **and** Windows, ruff + pyright on Linux, on every push |
+| Documentation | README + 13 Markdown documents in `docs/`, plus the generated HTML report, the deck (PPTX/PDF) and its backup, and `defense.md` at the root |
 
 ## Verification results (final pass)
 
 | Check | Result |
 |---|---|
-| `py -m pytest -q` | rc 0, **160 passed**, 0 failed, 0 skipped |
+| `py -m pytest -q` | rc 0, **168 passed**, 0 failed, 0 skipped |
 | `py -m pytest -m critical -q` | rc 0, **exactly 10 passed** |
 | CLI encrypt → decrypt, fresh process | rc 0/0, recovered bytes identical |
 | Wrong password | rc 2, no output file, no `.part` |
-| `pyright securestream` | 0 errors, 0 warnings |
+| `py -m ruff check .` | All checks passed (line length 125; `tools/` and `docs/presentation-backup/` excluded as one-off generators) |
+| `py -m pyright securestream` | 0 errors, 0 warnings — pass `--pythonpath <interpreter>` when `python` is not on `PATH`, as on this machine |
+| Byte-identity after the hot-path work | Container for a pinned key/nonce is **byte-identical** to the pre-change output (30152 bytes, same SHA-256); each side decrypts the other's container |
+| Hot-path A/B (`benchmarks/improvements_ab.py`) | Control pairs 0.97–1.05x before the change; after it **1.66x** encrypt / **1.84x** decrypt on the data path, 1.4–1.6x end to end, `integrity_ok` on every row |
+| `--no-fsync` CLI path | rc 0 encrypt + decrypt, round trip byte-exact, container size unchanged; wrong password still rc 2 with no output and no `.part` |
 | Benchmark campaign | 240 rows, 224 ok, 16 expected `oom-skip`, 0 failures, all decrypts `integrity_ok` |
 | Docs consistency | 33 mechanical checks passed (constants vs code, figures vs CSV, links resolve) |
 
@@ -40,7 +46,7 @@ tooling, not estimated.
 | 3 | Chunked RSS flat vs linear baseline | **Met** — 96.1 MiB → 95.9 MiB over 50× size (−0.4 %); baseline 232.7 → 2080.9 MiB (2.03× input) |
 | 4 | Chunked throughput within ~15 % of baseline at 1 GB | **Met** — chunked 258–519 MB/s versus baseline 248.1 MB/s (chunked is *faster*; see the caveat below) |
 | 5 | LAN transfer with matching digest and sane refusals | **Met on loopback** — two-process CLI transfer verified; real two-machine LAN is the outstanding manual demo |
-| 6 | 10 critical tests pass, docs exist, no secrets in logs/argv | **Met** — 10/10; 10 docs; password only via prompt or stdin |
+| 6 | 10 critical tests pass, docs exist, no secrets in logs/argv | **Met** — 10/10; 12 Markdown docs; password only via prompt or stdin |
 
 ## Known problems
 
@@ -87,6 +93,6 @@ oversight, and it is also listed in [limitations.md](limitations.md).
 securestream/            application package (core, crypto, network, terminal)
 benchmarks/run_bench.py  campaign harness
 benchmarks/results/      results.csv (240 rows), machine.json, 3 PNG plots
-tests/                   149 tests incl. e2e/test_critical_path.py (10 critical)
-docs/                    9 documents
+tests/                   168 tests incl. e2e/test_critical_path.py (10 critical)
+docs/                    12 Markdown documents, plus project-report.html, the deck and its backup
 ```

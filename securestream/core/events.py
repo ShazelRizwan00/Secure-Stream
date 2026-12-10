@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 from collections.abc import Callable
+from contextlib import suppress
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -72,10 +73,8 @@ def report(sink: ProgressSink, event: ProgressEvent) -> None:
     A broken or slow renderer must not turn a successful decryption into a failure,
     and must not be able to hide an authentication error from the caller.
     """
-    try:
+    with suppress(Exception):  # rendering problems never abort crypto
         sink(event)
-    except Exception:  # noqa: BLE001 - rendering problems never abort crypto
-        pass
 
 
 class CancelToken:

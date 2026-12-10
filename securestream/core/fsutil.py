@@ -165,13 +165,20 @@ def _create_part_file(parent: Path, stem: str) -> tuple[int, Path]:
 
 
 @contextmanager
-def atomic_output(destination: Path, *, overwrite: bool = False) -> Iterator[BinaryIO]:
+def atomic_output(destination: Path, *, overwrite: bool = False, durable: bool = True) -> Iterator[BinaryIO]:
     """Write ``destination`` atomically, yielding a buffered binary handle.
 
     On normal exit the data is flushed, ``fsync``-ed, closed and renamed into place, so
     the destination name only ever refers to complete content. On any exception the
     temporary file is deleted and the destination is left exactly as it was. Existing
     files are refused unless ``overwrite`` is true.
+
+    ``durable=False`` skips only the ``fsync``. The rename is still atomic and the
+    temporary file is still removed on failure, so the destination name can never
+    expose a partially written file - but after a power loss that name may point at
+    stale or zeroed blocks, because the data was never forced to the platter. Default
+    stays ``True``; the opt-out exists for callers that would rather have the speed
+    (``os.fsync`` of a multi-hundred-megabyte file is hundreds of milliseconds).
     """
     dest = Path(destination)
     if dest.is_dir():
@@ -188,7 +195,8 @@ def atomic_output(destination: Path, *, overwrite: bool = False) -> Iterator[Bin
     try:
         yield handle
         handle.flush()
-        os.fsync(handle.fileno())
+        if durable:
+            os.fsync(handle.fileno())
         handle.close()
         os.replace(part, dest)
         committed = True

@@ -17,7 +17,8 @@ dependencies = [
 
 [project.optional-dependencies]
 bench = ["psutil>=5.9", "matplotlib>=3.8"]
-dev = ["pytest>=8", "pytest-cov>=5"]
+dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6", "pyright>=1.1.380"]
+deck = ["python-pptx>=1.0"]
 
 [project.scripts]
 securestream = "securestream.main:main"
@@ -25,10 +26,53 @@ securestream = "securestream.main:main"
 [tool.setuptools.packages.find]
 include = ["securestream*"]
 
+[tool.setuptools.package-data]
+securestream = ["py.typed"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
 markers = [
     "critical: gate tests that must pass before the project counts as working",
     "slow: multi-hundred-megabyte or long-running tests",
+]
+
+[tool.ruff]
+# Lint only: `ruff format` is deliberately not run, because reformatting the whole
+# package would bury every review diff under whitespace churn.
+line-length = 125
+target-version = "py313"
+# Presentation/scratch build scripts are one-off generators, not shipped code: they mix
+# 136-column f-strings with reportlab/pptx calls and are never imported by the package.
+extend-exclude = ["docs/presentation-backup", "tools"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = [
+    # Both hits are `Timeouts()` defaults for a frozen dataclass, so the shared default
+    # cannot be mutated between calls; changing the signature would break callers.
+    "B008",
+    # The nested `with` in crypto/encrypt.py keeps the atomic-output block visually
+    # separate from the source handle; merging them re-indents ~60 lines for no gain.
+    "SIM117",
+]
+
+[tool.pyright]
+# Basic mode enforces the "0 errors, 0 warnings" figure the docs already claim.
+# Escalating to strict would mean retyping the package, which is out of scope.
+include = ["securestream"]
+pythonVersion = "3.13"
+typeCheckingMode = "basic"
+reportMissingTypeStubs = false
+
+[tool.coverage.run]
+source = ["securestream"]
+
+[tool.coverage.report]
+# No fail_under: an arbitrary threshold that can fail the build is worse than an
+# honest coverage report.
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
 ]

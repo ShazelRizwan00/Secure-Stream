@@ -10,6 +10,36 @@ It is an engineering project: it implements, measures and evaluates existing cry
 techniques. It does not invent a cipher, and it does not claim to be a replacement for
 `age`, `gpg` or Tink.
 
+> **New here? Start with [docs/USAGE.md](docs/USAGE.md)** — the numbered step-by-step guide:
+> install, verify, encrypt, decrypt, LAN transfer, tests, benchmarks, and a troubleshooting
+> table. The [audit report](docs/audit-report.md) records the verified run status.
+
+## Team
+
+Information Security final project.
+
+| Member | Focus |
+|---|---|
+| Shazel Rizwan | project lead · cryptographic core |
+| Hamza Basit Ali | network protocol & transfer |
+| Hammad Aftab Malik | CLI & terminal interface |
+| Rao Jawad-ur-Rehman | testing & security validation |
+| Rao Ahmed Shehryar | benchmarking & documentation |
+
+## Submission artifacts
+
+| Artifact | Where |
+|---|---|
+| **Presentation (graded)** | **[docs/deck/index.html](docs/deck/index.html)** — a 13-slide static site; open it in a browser, no install, no network, no build step |
+| Presentation PDF | [docs/SecureStream-Submission-Deck.pdf](docs/SecureStream-Submission-Deck.pdf) — 13 pages, printed from the site |
+| Submission checklist | [docs/submission-checklist.md](docs/submission-checklist.md) — what is handed in and how to regenerate each piece |
+| Engineering report | [docs/project-report.html](docs/project-report.html) |
+| Defence deck (supporting) | `docs/securestream-deck.pptx` / `.pdf` — the earlier 14-slide technical defence, not the graded deck |
+
+The deck's screenshots are not pasted images: `py tools/capture_cycle.py` re-runs one complete
+cycle and regenerates all nine captures from the real CLI. See
+[docs/deck/README.md](docs/deck/README.md).
+
 ## Headline result
 
 Measured on this repository's own benchmark harness (median of 3 trials, data phase only):
@@ -88,12 +118,16 @@ escapes and no animation. When the console encoding cannot carry box-drawing cha
 same layout degrades to ASCII instead of raising. Benchmark workers never import the theme at
 all, so progress redraws cannot distort a measurement.
 
+`--plain` is a **global** flag, so it must come before the subcommand:
+`securestream --plain encrypt FILE`. Placing it last (`securestream encrypt FILE --plain`)
+is rejected as a usage error (exit code 4).
+
 ## Usage
 
 ```
 securestream                                   # interactive menu
-securestream encrypt FILE [-o OUT] [--chunk-size 1M] [--overwrite]
-securestream decrypt FILE.secure [-o OUT] [--overwrite]
+securestream encrypt FILE [-o OUT] [--chunk-size 1M] [--overwrite] [--no-fsync]
+securestream decrypt FILE.secure [-o OUT] [--overwrite] [--no-fsync]
 securestream send FILE.secure HOST PORT
 securestream receive [--bind ADDR] [--port 45999] [--out DIR] [--yes]
 ```
@@ -144,6 +178,11 @@ produces an `ERROR` panel and exit code 2. Plaintext is written to a temporary `
 file and only renamed into place after the final chunk authenticates, so a failure never
 leaves a partial file under the requested name and never overwrites an existing one.
 
+`--no-fsync` skips the final `fsync` and is faster on slow storage. The rename stays
+atomic, so no partial file can appear under the destination name — but a power loss can
+leave that name pointing at stale or zeroed blocks. The default is durable; see
+[improvements-report.md](docs/improvements-report.md) for the measured trade.
+
 ## Two-computer LAN demo
 
 Passwords must be shared out of band (a phone call, a password manager); the network
@@ -153,9 +192,10 @@ transfer carries only the encrypted container.
 
 ```console
 $ securestream receive --port 45999 --out C:\incoming
-SECURESTREAM v1.0.0
-Listening on 0.0.0.0:45999  (Ctrl+C to stop)
 ```
+
+The receiver prints nothing until a peer connects — a blank, apparently frozen terminal is
+the normal state. It does not create `--out` for you if the directory is missing.
 
 Allow the inbound TCP port through the host firewall when Windows prompts, otherwise the
 sender's connection will time out (exit code 3).
@@ -190,10 +230,15 @@ $ securestream decrypt C:\incoming\report.pdf.secure -o C:\docs\report.pdf
 ## Tests
 
 ```bash
-py -m pytest -q                 # 160 tests
+py -m pytest -q                 # 168 tests
 py -m pytest -m critical -q     # the 10-test acceptance gate
-py -m pytest tests/security -q  # 40 tampering / network-attack tests
+py -m pytest tests/security -q  # 44 tampering / network-attack tests
+py -m ruff check .              # lint
+py -m pyright securestream      # types (add --pythonpath <interpreter> if `python` is not on PATH)
 ```
+
+All five run on every push in [.github/workflows/ci.yml](.github/workflows/ci.yml): the suite and
+the critical gate on both Linux and Windows, lint and types on Linux.
 
 The suite covers container parsing, KDF pinning, atomic output, the full round-trip matrix
 (0 B to multi-chunk partial tails), CLI exit codes, loopback transfers, and a tamper matrix
@@ -217,6 +262,8 @@ results: [docs/performance-report.md](docs/performance-report.md).
 
 | Document | Contents |
 |---|---|
+| [docs/USAGE.md](docs/USAGE.md) | **Start here.** Numbered step-by-step usage: prerequisites, install, PATH, encrypt, decrypt, two-machine LAN transfer, loopback test, interactive menu keystrokes, tests, benchmarks, flag and exit-code tables, troubleshooting |
+| [docs/audit-report.md](docs/audit-report.md) | Independent audit: run verdict, environment, full verification log, defects found, what was not covered, and the commands to reproduce the audit |
 | [docs/architecture.md](docs/architecture.md) | Modules, seams, data flow, error model |
 | [docs/crypto-design.md](docs/crypto-design.md) | Key hierarchy, nonce strategy, chunk authentication |
 | [docs/container-format.md](docs/container-format.md) | Byte-level `.secure` layout and validation rules |
@@ -226,6 +273,26 @@ results: [docs/performance-report.md](docs/performance-report.md).
 | [docs/performance-report.md](docs/performance-report.md) | Benchmark method and measured findings |
 | [docs/limitations.md](docs/limitations.md) | Known limits and deliberate scope decisions |
 | [docs/demo.md](docs/demo.md) | Copy-paste two-machine demo script with expected output |
+| [docs/project-report.html](docs/project-report.html) | Illustrated engineering report: architecture, container map, measured benchmarks, security posture and an independent assessment |
+| [docs/deck/](docs/deck/) | **The graded presentation** — 13-slide static site plus its nine real-run captures; [its README](docs/deck/README.md) explains editing and regeneration |
+| [docs/submission-checklist.md](docs/submission-checklist.md) | What to hand in, where each artifact lives, and the commands that re-verify everything |
+| [docs/securestream-deck.pptx](docs/securestream-deck.pptx) | 14-slide university presentation: redesigned dark-surfaces deck with native transitions and entrance effects, speaker notes on every slide |
+| [docs/securestream-deck.pdf](docs/securestream-deck.pdf) | The same deck as a 14-page static PDF, for handouts and for anyone without PowerPoint |
+| [docs/presentation-backup/](docs/presentation-backup/) | The previous deck and its generator, kept for comparison |
+
+The presentation is generated, not hand-built, so its figures cannot drift from the benchmark
+CSV. Slide content and layout come from `tools/build_deck.py`; the motion is applied natively
+through PowerPoint because no Python library can express PowerPoint animation:
+
+```bash
+py -m pip install -e ".[deck]"
+py tools/build_deck.py                                    # deck + tools/deck_animation_manifest.json
+powershell -NoProfile -File tools/apply_animations.ps1    # transitions, effects, PDF export
+```
+
+The build refuses to finish if a single paragraph from
+`docs/presentation-backup/securestream-deck-v1.pptx` is missing, and speaker notes must match
+byte-for-byte — a redesign cannot silently drop content.
 
 ## Scope
 

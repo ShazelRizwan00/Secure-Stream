@@ -1,0 +1,16 @@
+{
+  "plaintext_bytes": 25165824,
+  "container_bytes": 25166326,
+  "chunk_count": 24,
+  "sent_sha256": "f6c32b38e08536c33de9e9599b703bd7262c7d8f59f5ab8a2baaa7a096d5198e",
+  "received_bytes": 25166326,
+  "received_path": "E:\\Projects\\Infosecurity Project\\.render\\cycle\\incoming\\Annual-Report.pdf.secure",
+  "original_sha256": "036ed840e1146b98c7871d64da86a858c8348e5a2066e0eb81bbad72825eaba9",
+  "recovered_sha256": "036ed840e1146b98c7871d64da86a858c8348e5a2066e0eb81bbad72825eaba9",
+  "digests_match": true,
+  "tamper_chunk_index": 0,
+  "tamper_exit_code": 2,
+  "subject": "Annual-Report.pdf",
+  "subject_bytes": 25165824,
+  "chunk_size": 1048576
+}
