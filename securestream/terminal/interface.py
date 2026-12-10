@@ -26,6 +26,7 @@ from typing import NoReturn
 
 from rich.console import Console
 from rich.progress import TaskID
+from rich.text import Text
 
 from securestream import __version__
 from securestream.core import (
@@ -199,14 +200,22 @@ def progress_reporter(
             Phase.RECEIVE: "RECEIVING",
         }
         progress = make_progress(console, resolved)
+        started = False
         kdf_task: TaskID | None = None
         main_task: TaskID | None = None
         chunks = 0
         peak_text = format_size(peak_rss())
 
+        def ensure_started() -> None:
+            nonlocal started
+            if not started:
+                progress.start()
+                started = True
+
         def tty_sink(event: ProgressEvent) -> None:
             nonlocal kdf_task, main_task, chunks, peak_text
             if event.phase == Phase.KDF and kdf_task is None:
+                ensure_started()
                 peak_text = format_size(peak_rss())
                 kdf_task = progress.add_task("deriving key", total=None, chunks=0, peak=peak_text)
                 return
@@ -220,14 +229,18 @@ def progress_reporter(
                 peak_text = format_size(peak_rss())
             fields = {"chunks": chunks, "peak": peak_text}
             if main_task is None:
+                ensure_started()
                 main_task = progress.add_task(
                     labels[event.phase], total=event.total or 0, completed=event.done, **fields
                 )
             else:
                 progress.update(main_task, completed=event.done, **fields)
 
-        with progress:
+        try:
             yield tty_sink
+        finally:
+            if started:
+                progress.stop()
 
 
 def _throughput_mib_s(size_bytes: int, elapsed: float) -> float:
@@ -331,11 +344,19 @@ def make_approver(auto_yes: bool, console: Console) -> Callable[[Offer], bool]:
             glyph=False,
         )
 
+        if is_tty(sys.stdin) and sys.platform != "win32":
+            try:
+                import termios
+                termios.tcflush(sys.stdin.fileno(), termios.TCIFLUSH)
+            except Exception:
+                pass
+
         try:
-            ans = console.input("[bold yellow]Accept this transfer? [y/N]: [/bold yellow]").strip().lower()
+            prompt = Text("Accept this transfer? [y/N]: ", style="bold yellow")
+            ans = console.input(prompt).strip().lower()
         except EOFError:
             return False
-        return ans == "y"
+        return ans in ("y", "yes")
 
     return approve
 
@@ -353,6 +374,7 @@ def run_receive(
 ) -> ReceiveResult | None:
     """Execute receiving a container file from peer."""
     approver = make_approver(auto_yes, console)
+    console.print(Text(f"Listening on {bind}:{port} (saving to {destination_dir.resolve()})...", style="dim"))
     try:
         with progress_reporter(console, is_tty=is_tty(sys.stdout) and is_tty(sys.stdin)) as sink:
             result = receive_once(
@@ -462,7 +484,8 @@ class ActionRegistry:
 def _check_overwrite(dest: Path, console: Console) -> bool:
     if not dest.exists():
         return False
-    ans = console.input(f"[bold yellow]{dest} already exists. Overwrite? [y/N]: [/bold yellow]").strip().lower()
+    prompt = Text(f"{dest} already exists. Overwrite? [y/N]: ", style="bold yellow")
+    ans = console.input(prompt).strip().lower()
     if ans != "y":
         raise UsageError(f"{dest} already exists; refusing to overwrite")
     return True
@@ -473,7 +496,8 @@ def _handle_encrypt_menu(console: Console) -> None:
     if not src_str:
         return
     source = Path(src_str)
-    dest_str = console.input(f"[bold cyan]Destination file [{source}.secure]: [/bold cyan]").strip().strip('\'"')
+    dest_prompt = Text(f"Destination file [{source}.secure]: ", style="bold cyan")
+    dest_str = console.input(dest_prompt).strip().strip('\'"')
     destination = Path(dest_str) if dest_str else Path(f"{source}.secure")
     spec = console.input("[bold cyan]Chunk size [1M]: [/bold cyan]").strip()
     chunk_size = parse_chunk_size(spec) if spec else DEFAULT_CHUNK_SIZE
@@ -486,7 +510,8 @@ def _handle_decrypt_menu(console: Console) -> None:
         return
     source = Path(src_str)
     default_dest = default_decrypt_path(source)
-    dest_str = console.input(f"[bold cyan]Destination file [{default_dest}]: [/bold cyan]").strip().strip('\'"')
+    dest_prompt = Text(f"Destination file [{default_dest}]: ", style="bold cyan")
+    dest_str = console.input(dest_prompt).strip().strip('\'"')
     destination = Path(dest_str) if dest_str else default_dest
     run_decrypt(source, destination, False, _check_overwrite(destination, console), console)
 
